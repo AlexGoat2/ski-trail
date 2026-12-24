@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kaprun 3D ski map</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f2238">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css" rel="stylesheet">
+<style>
+:root{--ink:#10202f;--mute:#5b6b7b;--card:rgba(255,255,255,.94);--line:#dfe5ec;--red:#e3262b;--blue:#1f63e0}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:#eef3f8;color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif}
+#map{position:fixed;inset:0}
+h1,h2{font-family:"Barlow Condensed",Barlow,sans-serif;margin:0;line-height:1.05}
+button,select,input{font:inherit;color:inherit}
+button:focus-visible,select:focus-visible,input:focus-visible,label:focus-within{outline:3px solid var(--blue);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="map" aria-label="3D map of Kitzsteinhorn and Maiskogel"></div>
+
+<style>
+#top{position:fixed;top:calc(env(safe-area-inset-top) + 10px);left:10px;right:60px;display:flex;flex-direction:column;gap:6px;align-items:flex-start;pointer-events:none;z-index:2}
+#top>*{pointer-events:auto}
+#brand{background:var(--card);border-radius:14px;padding:8px 12px;box-shadow:0 2px 12px rgba(16,32,47,.18)}
+#brand h1{font-size:22px}#brand p{margin:0;font-size:12px;color:var(--mute)}
+#status{background:var(--card);border-radius:999px;padding:6px 12px;font-size:12px;box-shadow:0 2px 12px rgba(16,32,47,.18);max-width:48vw}
+</style>
+<header id="top">
+  <div id="brand"><h1>Kaprun in 3D</h1><p>Kitzsteinhorn · Maiskogel</p></div>
+  <div id="status" role="status">Loading terrain…</div>
+</header>
+
+<style>
+#sheet{position:fixed;left:0;right:0;bottom:0;z-index:3;background:var(--card);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-radius:18px 18px 0 0;box-shadow:0 -4px 20px rgba(16,32,47,.2);padding:0 14px calc(env(safe-area-inset-bottom) + 12px);max-height:62vh;overflow-y:auto}
+@media(min-width:760px){#sheet{left:12px;right:auto;bottom:12px;width:380px;border-radius:18px;max-height:calc(100vh - 110px)}}
+#sheet summary{list-style:none;cursor:pointer;padding:10px 0 8px;display:flex;align-items:center;gap:10px;min-height:44px}
+#sheet summary::-webkit-details-marker{display:none}
+#sheet summary::before{content:"";width:38px;height:5px;border-radius:3px;background:#c4cdd7;position:absolute;left:50%;top:6px;transform:translateX(-50%)}
+#sheet summary h2{font-size:20px}
+#sheet summary span{margin-left:auto;font-size:13px;color:var(--mute)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.lab{font-size:13px;color:var(--mute);width:100%;margin-bottom:-2px}
+.seg{display:flex;background:#e9eef4;border-radius:12px;padding:3px;gap:3px;flex:1}
+.seg button{flex:1;border:0;background:none;border-radius:9px;min-height:40px;padding:0 10px;font-weight:600;cursor:pointer}
+.seg button[aria-pressed=true]{background:#fff;box-shadow:0 1px 4px rgba(16,32,47,.18)}
+.btn{border:1px solid var(--line);background:#fff;border-radius:12px;min-height:44px;padding:0 14px;font-weight:600;cursor:pointer}
+.btn.main{background:var(--ink);color:#fff;border-color:var(--ink)}
+input[type=range]{flex:1;accent-color:var(--red);min-height:44px}
+.chk{display:flex;align-items:center;gap:8px;min-height:44px;padding-right:8px;border-radius:8px}
+.chk input{width:20px;height:20px;accent-color:var(--red)}
+.legend{display:flex;flex-wrap:wrap;gap:10px;font-size:13px}
+.legend i{display:inline-block;width:18px;height:5px;border-radius:3px;margin-right:5px;vertical-align:middle}
+small{color:var(--mute);font-size:13px}
+</style>
+<details id="sheet" open>
+  <summary><h2>Map</h2><span id="sumtxt">Tap to fold</span></summary>
+
+  <div class="row"><div class="lab">Look</div>
+    <div class="seg" role="group" aria-label="Map look">
+      <button id="b-winter" aria-pressed="true">Winter</button>
+      <button id="b-sat" aria-pressed="false">Satellite</button>
+    </div>
+  </div>
+
+  <div class="row" id="snowrow"><div class="lab">Snow line <b id="slv">1000 m</b></div>
+    <input id="snow" type="range" min="700" max="3000" step="50" value="1000" aria-label="Snow line in metres">
+  </div>
+
+  <div class="row"><div class="lab">Jump to</div>
+    <button class="btn" data-v="all">Overview</button>
+    <button class="btn" data-v="kitz">Kitzsteinhorn</button>
+    <button class="btn" data-v="mais">Maiskogel</button>
+  </div>
+
+  <div class="row">
+    <label class="chk"><input id="c-pistes" type="checkbox" checked> Pistes</label>
+    <label class="chk"><input id="c-lifts" type="checkbox" checked> Lifts</label>
+    <label class="chk"><input id="c-3d" type="checkbox" checked> 3D</label>
+  </div>
+  <div class="legend"><span><i style="background:#1f63e0"></i>Blue</span><span><i style="background:#e3262b"></i>Red</span><span><i style="background:#111"></i>Black</span><span><i style="background:#f28c00"></i>Ski route</span><span><i style="background:#555;height:2px"></i>Lift</span></div>
+</details>
+
+<style>
+#trk{border-top:1px solid var(--line);margin-top:12px;padding-top:6px}
+#trk h2{font-size:20px;margin-top:6px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0}
+.stats div{background:#f1f4f8;border-radius:10px;padding:6px 8px}
+.stats b{display:block;font:700 20px/1.1 "Barlow Condensed",sans-serif}
+.stats span{font-size:12px;color:var(--mute)}
+#ramp{height:8px;border-radius:4px;flex:1}
+#readout{font-variant-numeric:tabular-nums;font-size:14px;min-height:21px}
+#chart{width:100%;height:70px;display:block;background:#f1f4f8;border-radius:10px}
+</style>
+<section id="trk" hidden>
+  <h2 id="trkname">Your run</h2>
+  <div class="stats" id="stats"></div>
+  <div class="row"><div class="lab">Colour track by</div>
+    <div class="seg" role="group" aria-label="Colour track by">
+      <button id="m-edge" aria-pressed="true">Edge angle</button>
+      <button id="m-speed" aria-pressed="false">Speed</button>
+    </div>
+  </div>
+  <div class="row" id="axisrow"><div class="lab">Tilt axis (pick the one that matched your foot-tilt test)</div>
+    <div class="seg" role="group" aria-label="Tilt axis">
+      <button data-ax="auto" aria-pressed="true">Total tilt</button>
+      <button data-ax="roll" aria-pressed="false">Roll</button>
+      <button data-ax="pitch" aria-pressed="false">Pitch</button>
+    </div>
+  </div>
+  <div class="row"><small id="lo">0</small><div id="ramp"></div><small id="hi">60°</small></div>
+  <svg id="chart" aria-label="Track timeline"></svg>
+  <input id="scrub" type="range" min="0" max="0" value="0" aria-label="Move along the track">
+  <div id="readout"></div>
+</section>
+
+<style>
+#load{margin:12px 0 4px}
+#file{position:absolute;opacity:0;width:1px;height:1px}
+</style>
+<div id="load" class="row">
+  <label class="btn main" for="file" style="display:inline-flex;align-items:center">Load a recording</label>
+  <input id="file" type="file" accept=".zip,.csv,.gpx,application/zip,text/csv">
+  <small style="width:100%">Sensor Logger zip (Location + Headphone Motion), a Location.csv, or a GPX file. Stays on your phone.</small>
+</div>
+
+<script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const sheet = $('sheet');
+if (innerWidth < 760) { sheet.open = false; $('sumtxt').textContent = 'Tap for controls'; }
+sheet.append($('load'), $('trk'));
+const status = t => { $('status').textContent = t; };
+
+// ---------- area ----------
+const BBOX = [12.62, 47.165, 12.80, 47.295]; // w,s,e,n around Kaprun, Maiskogel, Kitzsteinhorn
+const VIEWS = {
+  all:  {center:[12.725,47.235], zoom:11.9, pitch:62, bearing:205},
+  kitz: {center:[12.690,47.200], zoom:13.4, pitch:68, bearing:190},
+  mais: {center:[12.745,47.262], zoom:14.0, pitch:66, bearing:160}
+};
+
+// ---------- sources ----------
+const DEM = {type:'raster-dem', tiles:['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+  encoding:'terrarium', tileSize:256, maxzoom:15,
+  attribution:'Terrain: <a href="https://registry.opendata.aws/terrain-tiles/">Mapzen/AWS terrain tiles</a>'};
+const SAT = {type:'raster', tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+  tileSize:256, maxzoom:19, attribution:'Imagery © Esri, Maxar, Earthstar Geographics'};
+
+const style = {
+  version:8,
+  sources:{ terrain:DEM, shade:DEM, sat:SAT,
+    pistes:{type:'geojson', data:{type:'FeatureCollection',features:[]}, attribution:'Pistes © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'},
+    track:{type:'geojson', data:{type:'FeatureCollection',features:[]}} },
+  layers:[
+    {id:'bg', type:'background', paint:{'background-color':'#f6f8fb'}},
+    {id:'sat', type:'raster', source:'sat', layout:{visibility:'none'}},
+    {id:'shade', type:'hillshade', source:'shade', paint:{
+      'hillshade-shadow-color':'#4d6385','hillshade-highlight-color':'#ffffff',
+      'hillshade-accent-color':'#7f93b3','hillshade-exaggeration':0.65}},
+    {id:'pisteArea', type:'fill', source:'pistes', filter:['all',['==',['get','kind'],'piste'],['==',['geometry-type'],'Polygon']],
+      paint:{'fill-color':['get','col'],'fill-opacity':0.12}},
+    {id:'pisteCase', type:'line', source:'pistes', filter:['==',['get','kind'],'piste'],
+      layout:{'line-join':'round','line-cap':'round'},
+      paint:{'line-color':'#ffffff','line-width':['interpolate',['linear'],['zoom'],11,2.5,15,7],'line-opacity':0.9}},
+    {id:'piste', type:'line', source:'pistes', filter:['all',['==',['get','kind'],'piste'],['!=',['get','route'],true]],
+      layout:{'line-join':'round','line-cap':'round'},
+      paint:{'line-color':['get','col'],'line-width':['interpolate',['linear'],['zoom'],11,1.4,15,4]}},
+    {id:'pisteRoute', type:'line', source:'pistes', filter:['all',['==',['get','kind'],'piste'],['==',['get','route'],true]],
+      paint:{'line-color':'#f28c00','line-width':['interpolate',['linear'],['zoom'],11,1.4,15,4],'line-dasharray':[2,1.5]}},
+    {id:'lift', type:'line', source:'pistes', filter:['==',['get','kind'],'lift'],
+      paint:{'line-color':'#3a3f45','line-width':['interpolate',['linear'],['zoom'],11,1,15,2.2]}},
+    {id:'trackCase', type:'line', source:'track', layout:{'line-join':'round','line-cap':'round'},
+      paint:{'line-color':'#ffffff','line-width':['interpolate',['linear'],['zoom'],11,4,16,10]}},
+    {id:'track', type:'line', source:'track', layout:{'line-join':'round','line-cap':'round'},
+      paint:{'line-color':'#888','line-width':['interpolate',['linear'],['zoom'],11,2.5,16,6]}}
+  ]
+};
+
+const map = new maplibregl.Map({
+  container:'map', style, ...VIEWS.all, maxPitch:80,
+  maxBounds:[[BBOX[0]-0.25,BBOX[1]-0.18],[BBOX[2]+0.25,BBOX[3]+0.18]],
+  attributionControl:{compact:true}
+});
+map.addControl(new maplibregl.NavigationControl({visualizePitch:true}),'top-right');
+map.addControl(new maplibregl.GeolocateControl({positionOptions:{enableHighAccuracy:true},trackUserLocation:true}),'top-right');
+map.addControl(new maplibregl.ScaleControl({unit:'metric'}),'bottom-right');
+
+// ---------- snow line (colour by elevation) ----------
+let snowOK = false;
+const snowRamp = sl => ['interpolate',['linear'],['elevation'],
+  0,'#6f8460', Math.max(1,sl-250),'#8a9a72', Math.max(2,sl-60),'#c9d2c4', Math.max(3,sl),'#f7f9fc', 5000,'#ffffff'];
+
+map.on('load', () => {
+  map.setTerrain({source:'terrain', exaggeration:1.25});
+  try { map.setSky({'sky-color':'#a9c8ec','horizon-color':'#e9f1fa','fog-color':'#ffffff',
+    'sky-horizon-blend':0.6,'horizon-fog-blend':0.5,'fog-ground-blend':0.15,'atmosphere-blend':0.6}); } catch(e){}
+  try {
+    map.addLayer({id:'snow', type:'color-relief', source:'shade', paint:{'color-relief-color':snowRamp(1000),'color-relief-opacity':1}}, 'shade');
+    snowOK = true;
+  } catch(e) { $('snowrow').hidden = true; }
+  status('Loading pistes…');
+  loadPistes();
+});
+map.on('idle', () => { if ($('status').textContent === 'Loading terrain…') status('Ready'); });
+map.on('error', e => { if (e && e.sourceId === 'sat') status('Satellite tiles failed to load'); });
+
+$('snow').addEventListener('input', e => {
+  const v = +e.target.value; $('slv').textContent = v + ' m';
+  if (snowOK) map.setPaintProperty('snow','color-relief-color', snowRamp(v));
+});
+
+// ---------- look ----------
+function setLook(sat){
+  $('b-sat').setAttribute('aria-pressed', sat); $('b-winter').setAttribute('aria-pressed', !sat);
+  map.setLayoutProperty('sat','visibility', sat?'visible':'none');
+  if (snowOK) map.setLayoutProperty('snow','visibility', sat?'none':'visible');
+  map.setPaintProperty('shade','hillshade-exaggeration', sat?0.25:0.65);
+  $('snowrow').hidden = sat || !snowOK;
+}
+$('b-winter').onclick = () => setLook(false);
+$('b-sat').onclick = () => setLook(true);
+
+document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => map.flyTo({...VIEWS[b.dataset.v], duration:2200}));
+$('c-pistes').onchange = e => ['piste','pisteRoute','pisteCase','pisteArea'].forEach(l => map.setLayoutProperty(l,'visibility', e.target.checked?'visible':'none'));
+$('c-lifts').onchange = e => map.setLayoutProperty('lift','visibility', e.target.checked?'visible':'none');
+$('c-3d').onchange = e => {
+  if (e.target.checked){ map.setTerrain({source:'terrain', exaggeration:1.25}); map.easeTo({pitch:62}); }
+  else { map.setTerrain(null); map.easeTo({pitch:0}); }
+};
+
+// ---------- pistes from OpenStreetMap ----------
+const DIFF = {novice:'#1f63e0', easy:'#1f63e0', intermediate:'#e3262b', advanced:'#111111', expert:'#111111', freeride:'#f28c00', extreme:'#f28c00'};
+const CACHE = 'kaprun-pistes-v1';
+const Q = `[out:json][timeout:40];(way["piste:type"="downhill"](${BBOX[1]},${BBOX[0]},${BBOX[3]},${BBOX[2]});relation["piste:type"="downhill"](${BBOX[1]},${BBOX[0]},${BBOX[3]},${BBOX[2]});way["aerialway"](${BBOX[1]},${BBOX[0]},${BBOX[3]},${BBOX[2]}););out geom;`;
+const MIRRORS = ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+
+function toGeo(osm){
+  const feats = [];
+  const props = t => {
+    if (t.aerialway) return {kind:'lift', name:t.name||'', ref:t.ref||'', type:t.aerialway};
+    const d = t['piste:difficulty']||'';
+    const route = d==='freeride' || /route/i.test(t['piste:grooming']||'') || /skiroute|ski route/i.test(t.name||'');
+    return {kind:'piste', name:t['piste:name']||t.name||'', ref:t['piste:ref']||t.ref||'', diff:d, route, col: route ? '#f28c00' : (DIFF[d]||'#6b7682')};
+  };
+  for (const el of osm.elements||[]){
+    const t = el.tags||{};
+    if (el.type==='way' && el.geometry){
+      const c = el.geometry.map(p=>[p.lon,p.lat]);
+      const closed = c.length>3 && c[0][0]===c.at(-1)[0] && c[0][1]===c.at(-1)[1];
+      const area = closed && t.area==='yes' && !t.aerialway;
+      feats.push({type:'Feature', properties:props(t), geometry: area ? {type:'Polygon',coordinates:[c]} : {type:'LineString',coordinates:c}});
+    } else if (el.type==='relation' && el.members){
+      const lines = el.members.filter(m=>m.type==='way' && m.geometry).map(m=>m.geometry.map(p=>[p.lon,p.lat]));
+      if (lines.length) feats.push({type:'Feature', properties:props(t), geometry:{type:'MultiLineString',coordinates:lines}});
+    }
+  }
+  return {type:'FeatureCollection', features:feats};
+}
+
+async function loadPistes(){
+  let cached = null;
+  try { cached = JSON.parse(localStorage.getItem(CACHE)||'null'); } catch(e){}
+  if (cached && cached.geo){ map.getSource('pistes').setData(cached.geo); status(count(cached.geo)); }
+  if (cached && Date.now()-cached.at < 7*864e5) return;
+  for (const url of MIRRORS){
+    try {
+      const r = await fetch(url, {method:'POST', body:'data='+encodeURIComponent(Q), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+      if (!r.ok) throw new Error(r.status);
+      const geo = toGeo(await r.json());
+      map.getSource('pistes').setData(geo);
+      status(count(geo));
+      try { localStorage.setItem(CACHE, JSON.stringify({at:Date.now(), geo})); } catch(e){}
+      return;
+    } catch(e){}
+  }
+  if (!cached) status('Pistes unavailable (offline?)');
+}
+const count = g => { const p=g.features.filter(f=>f.properties.kind==='piste').length, l=g.features.length-p; return `${p} pistes · ${l} lifts`; };
+
+const popup = new maplibregl.Popup({closeButton:false, maxWidth:'240px'});
+map.on('click', e => {
+  const f = map.queryRenderedFeatures(e.point, {layers:['piste','pisteRoute','lift','pisteArea']})[0];
+  if (!f) return;
+  const p = f.properties, d = document.createElement('div');
+  const b = document.createElement('b');
+  b.textContent = [p.ref, p.name].filter(Boolean).join(' · ') || (p.kind==='lift'?'Lift':'Piste');
+  const s = document.createElement('div');
+  s.textContent = p.kind==='lift' ? `Lift (${String(p.type).replace(/_/g,' ')})` : (p.route==='true'||p.route===true ? 'Ski route' : (p.diff ? 'Difficulty: '+p.diff : 'Piste'));
+  d.append(b,s);
+  popup.setLngLat(e.lngLat).setDOMContent(d).addTo(map);
+});
+['piste','lift'].forEach(l => {
+  map.on('mouseenter', l, () => map.getCanvas().style.cursor='pointer');
+  map.on('mouseleave', l, () => map.getCanvas().style.cursor='');
+});
+
+// ---------- recordings ----------
+let T = null;       // track: [{t,lon,lat,alt,spd,edge}]
+let mode = 'edge', axis = 'auto', motion = null;
+
+function parseCSV(txt){
+  const lines = txt.replace(/\r/g,'').split('\n').filter(Boolean);
+  const head = lines[0].split(',').map(h=>h.trim().replace(/^"|"$/g,''));
+  return lines.slice(1).map(l => { const v=l.split(','), o={}; head.forEach((h,i)=>o[h]=v[i]); return o; });
+}
+const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
+const tsec = r => r.time!=null && num(r.time)>1e15 ? num(r.time)/1e9 : (num(r.time)>1e9 ? num(r.time) : num(r.seconds_elapsed));
+
+function parseLocation(rows){
+  return rows.map(r => ({t:tsec(r), lat:num(r.latitude), lon:num(r.longitude), alt:num(r.altitude), spd:num(r.speed)}))
+    .filter(p => p.t!=null && p.lat!=null && p.lon!=null);
+}
+function parseGPX(txt){
+  const doc = new DOMParser().parseFromString(txt,'application/xml');
+  return [...doc.getElementsByTagName('trkpt')].map(n => ({
+    lat:+n.getAttribute('lat'), lon:+n.getAttribute('lon'),
+    alt:num(n.getElementsByTagName('ele')[0]?.textContent),
+    t:Date.parse(n.getElementsByTagName('time')[0]?.textContent||'')/1000||null, spd:null}));
+}
+
+// motion: keep raw rows, compute tilt per chosen axis against the first 5 s (standing flat)
+function prepMotion(rows){
+  const m = rows.map(r => ({t:tsec(r), roll:num(r.roll), pitch:num(r.pitch),
+    gx:num(r.gravityX ?? r.gravity_x), gy:num(r.gravityY ?? r.gravity_y), gz:num(r.gravityZ ?? r.gravity_z),
+    qw:num(r.quaternionW ?? r.qw), qx:num(r.quaternionX ?? r.qx), qy:num(r.quaternionY ?? r.qy), qz:num(r.quaternionZ ?? r.qz)}))
+    .filter(p => p.t!=null).sort((a,b)=>a.t-b.t);
+  if (!m.length) return null;
+  // derive a gravity direction if not given (from quaternion, or roll/pitch)
+  for (const p of m){
+    if (p.gx==null && p.qw!=null){ // gravity in device frame from attitude quaternion
+      p.gx = 2*(p.qx*p.qz - p.qw*p.qy); p.gy = 2*(p.qw*p.qx + p.qy*p.qz); p.gz = p.qw*p.qw - p.qx*p.qx - p.qy*p.qy + p.qz*p.qz;
+    }
+    if (p.roll==null && p.qw!=null){
+      p.roll = Math.atan2(2*(p.qw*p.qy - p.qz*p.qx), 1-2*(p.qx*p.qx+p.qy*p.qy));
+      p.pitch = Math.asin(Math.max(-1,Math.min(1,2*(p.qw*p.qx + p.qy*p.qz))));
+    }
+  }
+  const base = m.filter(p => p.t - m[0].t < 5);
+  const avg = k => base.reduce((s,p)=>s+(p[k]||0),0)/base.length;
+  return {rows:m, b:{roll:avg('roll'), pitch:avg('pitch'), gx:avg('gx'), gy:avg('gy'), gz:avg('gz')},
+    has:{roll:m.some(p=>p.roll!=null), pitch:m.some(p=>p.pitch!=null), g:m.some(p=>p.gx!=null)}};
+}
+const D = 180/Math.PI;
+function tilt(p, M){
+  if (axis==='roll' && p.roll!=null) return Math.abs(p.roll - M.b.roll)*D;
+  if (axis==='pitch' && p.pitch!=null) return Math.abs(p.pitch - M.b.pitch)*D;
+  if (p.gx!=null){
+    const a=[p.gx,p.gy,p.gz], b=[M.b.gx,M.b.gy,M.b.gz];
+    const dot=a[0]*b[0]+a[1]*b[1]+a[2]*b[2], na=Math.hypot(...a), nb=Math.hypot(...b);
+    return na&&nb ? Math.acos(Math.max(-1,Math.min(1,dot/(na*nb))))*D : null;
+  }
+  if (p.roll!=null) return Math.abs(p.roll - M.b.roll)*D;
+  return null;
+}
+function applyMotion(){
+  if (!T) return;
+  if (!motion){ T.forEach(p=>p.edge=null); return; }
+  const R = motion.rows; let j = 0;
+  for (let i=0;i<T.length;i++){
+    const t0 = T[i].t - 0.5, t1 = T[i].t + 0.5;
+    while (j<R.length && R[j].t < t0) j++;
+    let mx = null;
+    for (let k=j; k<R.length && R[k].t<=t1; k++){ const v = tilt(R[k], motion); if (v!=null && (mx==null || v>mx)) mx = v; }
+    T[i].edge = mx;
+  }
+}
+
+const hav = (a,b) => { const R=6371e3, r=Math.PI/180, dl=(b.lat-a.lat)*r, dn=(b.lon-a.lon)*r;
+  const h=Math.sin(dl/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dn/2)**2; return 2*R*Math.asin(Math.sqrt(h)); };
+
+function fillSpeed(){
+  for (let i=0;i<T.length;i++){
+    if (T[i].spd!=null && T[i].spd>=0) { T[i].kmh = T[i].spd*3.6; continue; }
+    const a=T[Math.max(0,i-1)], b=T[Math.min(T.length-1,i+1)], dt=(b.t-a.t);
+    T[i].kmh = dt>0 ? hav(a,b)/dt*3.6 : 0;
+  }
+}
+
+const RAMPS = {
+  edge:  {stops:[0,'#2b6cb0',15,'#38b2ac',30,'#ecc94b',45,'#ed8936',60,'#e3262b'], lo:'0°', hi:'60°+', key:'edge'},
+  speed: {stops:[0,'#2b6cb0',20,'#38b2ac',40,'#ecc94b',60,'#ed8936',80,'#e3262b'], lo:'0', hi:'80 km/h', key:'kmh'}
+};
+function drawTrack(){
+  const R = RAMPS[mode], k = R.key, feats = [];
+  for (let i=1;i<T.length;i++){
+    const v = T[i][k] ?? T[i-1][k];
+    feats.push({type:'Feature', properties:{v: v==null ? -1 : v},
+      geometry:{type:'LineString', coordinates:[[T[i-1].lon,T[i-1].lat],[T[i].lon,T[i].lat]]}});
+  }
+  map.getSource('track').setData({type:'FeatureCollection', features:feats});
+  map.setPaintProperty('track','line-color', ['case',['<',['get','v'],0],'#8a96a3',['interpolate',['linear'],['get','v'],...R.stops]]);
+  const css = []; for (let i=0;i<R.stops.length;i+=2) css.push(`${R.stops[i+1]} ${R.stops[i]/R.stops.at(-2)*100}%`);
+  $('ramp').style.background = `linear-gradient(90deg,${css.join(',')})`;
+  $('lo').textContent = R.lo; $('hi').textContent = R.hi;
+  drawChart();
+}
+
+function drawChart(){
+  const svg = $('chart'), w = svg.clientWidth || 340, h = 70, k = RAMPS[mode].key;
+  const vals = T.map(p=>p[k]), max = Math.max(1, ...vals.filter(v=>v!=null));
+  const x = i => i/(T.length-1)*w, y = v => h-4 - (v/max)*(h-10);
+  let d = ''; vals.forEach((v,i) => { if (v==null) return; d += (d?'L':'M')+x(i).toFixed(1)+','+y(v).toFixed(1); });
+  const alt = T.map(p=>p.alt).filter(v=>v!=null), amin=Math.min(...alt), amax=Math.max(...alt);
+  let a = ''; if (alt.length>1) T.forEach((p,i)=>{ if(p.alt!=null) a += (a?'L':'M')+x(i).toFixed(1)+','+(h-4-(p.alt-amin)/Math.max(1,amax-amin)*(h-10)).toFixed(1); });
+  const s = +$('scrub').value;
+  svg.setAttribute('viewBox',`0 0 ${w} ${h}`);
+  svg.innerHTML = `<path d="${a}" fill="none" stroke="#b7c3d0" stroke-width="1.5"/>`+
+    `<path d="${d}" fill="none" stroke="#e3262b" stroke-width="1.6"/>`+
+    `<line x1="${x(s)}" x2="${x(s)}" y1="0" y2="${h}" stroke="#10202f" stroke-width="1.5"/>`;
+}
+
+const dot = document.createElement('div');
+dot.style.cssText = 'width:18px;height:18px;border-radius:50%;background:#10202f;border:3px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.4)';
+const marker = new maplibregl.Marker({element:dot});
+
+function showPoint(i){
+  const p = T[i]; if (!p) return;
+  marker.setLngLat([p.lon,p.lat]).addTo(map);
+  const t0 = T[0].t, el = p.t!=null && t0!=null ? Math.round(p.t-t0) : null;
+  const mm = el!=null ? `${Math.floor(el/60)}:${String(el%60).padStart(2,'0')}` : '';
+  $('readout').textContent = [mm, p.kmh!=null?`${p.kmh.toFixed(0)} km/h`:'', p.edge!=null?`edge ${p.edge.toFixed(0)}°`:'', p.alt!=null?`${p.alt.toFixed(0)} m`:''].filter(Boolean).join(' · ');
+  drawChart();
+}
+$('scrub').addEventListener('input', e => showPoint(+e.target.value));
+$('scrub').addEventListener('change', e => { const p=T[+e.target.value]; if (p) map.easeTo({center:[p.lon,p.lat], duration:600}); });
+
+function stats(){
+  let dist=0, drop=0;
+  for (let i=1;i<T.length;i++){ dist += hav(T[i-1],T[i]); const da=(T[i].alt??0)-(T[i-1].alt??0); if (da<0 && T[i].alt!=null && T[i-1].alt!=null) drop -= da; }
+  const dur = T.at(-1).t!=null && T[0].t!=null ? (T.at(-1).t - T[0].t) : null;
+  const vmax = Math.max(...T.map(p=>p.kmh||0)), emax = Math.max(...T.map(p=>p.edge??-1));
+  const items = [
+    [(dist/1000).toFixed(1)+' km','distance'], [Math.round(drop)+' m','down (GPS)'],
+    [dur!=null ? Math.floor(dur/3600)+'h '+String(Math.round(dur%3600/60)).padStart(2,'0') : '—','time'],
+    [vmax.toFixed(0)+' km/h','top speed'], [emax>=0 ? emax.toFixed(0)+'°' : '—','max edge'], [T.length,'GPS points']
+  ];
+  const st = $('stats'); st.textContent = '';
+  for (const [b,s] of items){ const d=document.createElement('div'), bb=document.createElement('b'), ss=document.createElement('span'); bb.textContent=b; ss.textContent=s; d.append(bb,ss); st.append(d); }
+}
+
+function setMode(m){ mode = m; $('m-edge').setAttribute('aria-pressed', m==='edge'); $('m-speed').setAttribute('aria-pressed', m==='speed'); drawTrack(); }
+$('m-edge').onclick = () => setMode('edge');
+$('m-speed').onclick = () => setMode('speed');
+document.querySelectorAll('[data-ax]').forEach(b => b.onclick = () => {
+  axis = b.dataset.ax; document.querySelectorAll('[data-ax]').forEach(x=>x.setAttribute('aria-pressed', x===b));
+  applyMotion(); stats(); drawTrack(); showPoint(+$('scrub').value);
+});
+
+$('file').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  status('Reading ' + f.name + '…');
+  try {
+    let loc = null; motion = null;
+    if (/\.zip$/i.test(f.name)){
+      const zip = await JSZip.loadAsync(f), names = Object.keys(zip.files);
+      const ln = names.find(n => /(^|\/)location\.csv$/i.test(n)) || names.find(n => /location/i.test(n) && /\.csv$/i.test(n));
+      const hn = names.find(n => /headphone/i.test(n) && /\.csv$/i.test(n));
+      if (!ln) throw new Error('No Location.csv in this zip. Files: ' + names.join(', '));
+      loc = parseLocation(parseCSV(await zip.file(ln).async('string')));
+      if (hn) motion = prepMotion(parseCSV(await zip.file(hn).async('string')));
+    } else if (/\.gpx$/i.test(f.name)) {
+      loc = parseGPX(await f.text());
+    } else {
+      loc = parseLocation(parseCSV(await f.text()));
+    }
+    if (!loc || loc.length < 2) throw new Error('No GPS points found');
+    T = loc.sort((a,b)=>(a.t??0)-(b.t??0));
+    fillSpeed(); applyMotion();
+    $('trk').hidden = false; $('axisrow').hidden = !motion;
+    $('trkname').textContent = f.name.replace(/\.[^.]+$/,'');
+    $('scrub').max = T.length-1; $('scrub').value = 0;
+    setMode(motion ? 'edge' : 'speed');
+    stats(); showPoint(0);
+    const lons = T.map(p=>p.lon), lats = T.map(p=>p.lat);
+    map.fitBounds([[Math.min(...lons),Math.min(...lats)],[Math.max(...lons),Math.max(...lats)]], {padding:60, pitch:60, duration:1800});
+    status(motion ? 'Track + edge angles loaded' : 'Track loaded (no motion file)');
+  } catch(err){ status('Could not read file'); $('readout').textContent = String(err.message||err); $('trk').hidden = false; }
+});
+
+$('sheet').addEventListener('toggle', () => { $('sumtxt').textContent = sheet.open ? 'Tap to fold' : 'Tap for controls'; });
+}
+</script>
+</body>
+</html>
