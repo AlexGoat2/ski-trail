@@ -54,7 +54,7 @@ input[type=range]{flex:1;accent-color:var(--red);min-height:44px}
 .chk{display:flex;align-items:center;gap:8px;min-height:44px;padding-right:8px;border-radius:8px}
 .chk input{width:20px;height:20px;accent-color:var(--red)}
 .legend{display:flex;flex-wrap:wrap;gap:10px;font-size:13px}
-.legend i{display:inline-block;width:18px;height:5px;border-radius:3px;margin-right:5px;vertical-align:middle}
+.legend i{display:inline-block;width:20px;height:10px;border-radius:3px;margin-right:5px;vertical-align:middle;border:1px solid var(--c);background:color-mix(in srgb,var(--c) 18%,transparent)}
 small{color:var(--mute);font-size:13px}
 </style>
 <details id="sheet" open>
@@ -82,7 +82,7 @@ small{color:var(--mute);font-size:13px}
     <label class="chk"><input id="c-lifts" type="checkbox" checked> Lifts</label>
     <label class="chk"><input id="c-3d" type="checkbox" checked> 3D</label>
   </div>
-  <div class="legend"><span><i style="background:#1f63e0"></i>Blue</span><span><i style="background:#e3262b"></i>Red</span><span><i style="background:#111"></i>Black</span><span><i style="background:#f28c00"></i>Ski route</span><span><i style="background:#555;height:2px"></i>Lift</span></div>
+  <div class="legend"><span><i style="--c:#1f63e0"></i>Blue</span><span><i style="--c:#e3262b"></i>Red</span><span><i style="--c:#111"></i>Black</span><span><i style="--c:#f28c00;border-style:dashed"></i>Ski route</span><span><i style="background:#555;height:2px;border:0"></i>Lift</span></div>
 </details>
 
 <style>
@@ -153,6 +153,9 @@ const DEM = {type:'raster-dem', tiles:['https://s3.amazonaws.com/elevation-tiles
 const SAT = {type:'raster', tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
   tileSize:256, maxzoom:19, attribution:'Imagery © Esri, Maxar, Earthstar Geographics'};
 
+// piste ribbon about 35 m wide on the ground, whatever the zoom
+const RIBBON = ['interpolate',['exponential',2],['zoom'],10,0.34,12,1.35,18,86];
+
 const style = {
   version:8,
   sources:{ terrain:DEM, shade:DEM, sat:SAT,
@@ -165,15 +168,17 @@ const style = {
       'hillshade-shadow-color':'#4d6385','hillshade-highlight-color':'#ffffff',
       'hillshade-accent-color':'#7f93b3','hillshade-exaggeration':0.65}},
     {id:'pisteArea', type:'fill', source:'pistes', filter:['all',['==',['get','kind'],'piste'],['==',['geometry-type'],'Polygon']],
-      paint:{'fill-color':['get','col'],'fill-opacity':0.12}},
-    {id:'pisteCase', type:'line', source:'pistes', filter:['==',['get','kind'],'piste'],
+      paint:{'fill-color':['get','col'],'fill-opacity':0.14}},
+    {id:'pisteAreaEdge', type:'line', source:'pistes', filter:['all',['==',['get','kind'],'piste'],['==',['geometry-type'],'Polygon']],
+      paint:{'line-color':['get','col'],'line-width':0.6,'line-opacity':0.75}},
+    {id:'piste', type:'line', source:'pistes', filter:['all',['==',['get','kind'],'piste'],['!=',['geometry-type'],'Polygon']],
       layout:{'line-join':'round','line-cap':'round'},
-      paint:{'line-color':'#ffffff','line-width':['interpolate',['linear'],['zoom'],11,2.5,15,7],'line-opacity':0.9}},
-    {id:'piste', type:'line', source:'pistes', filter:['all',['==',['get','kind'],'piste'],['!=',['get','route'],true]],
+      paint:{'line-color':['get','col'],'line-opacity':0.14,'line-width':RIBBON}},
+    {id:'pisteEdge', type:'line', source:'pistes', filter:['all',['==',['get','kind'],'piste'],['!=',['geometry-type'],'Polygon'],['!=',['get','route'],true]],
       layout:{'line-join':'round','line-cap':'round'},
-      paint:{'line-color':['get','col'],'line-width':['interpolate',['linear'],['zoom'],11,1.4,15,4]}},
-    {id:'pisteRoute', type:'line', source:'pistes', filter:['all',['==',['get','kind'],'piste'],['==',['get','route'],true]],
-      paint:{'line-color':'#f28c00','line-width':['interpolate',['linear'],['zoom'],11,1.4,15,4],'line-dasharray':[2,1.5]}},
+      paint:{'line-color':['get','col'],'line-opacity':0.75,'line-width':0.6,'line-gap-width':RIBBON}},
+    {id:'pisteRoute', type:'line', source:'pistes', filter:['all',['==',['get','kind'],'piste'],['!=',['geometry-type'],'Polygon'],['==',['get','route'],true]],
+      paint:{'line-color':'#f28c00','line-opacity':0.8,'line-width':0.7,'line-gap-width':RIBBON,'line-dasharray':[3,2]}},
     {id:'lift', type:'line', source:'pistes', filter:['==',['get','kind'],'lift'],
       paint:{'line-color':'#3a3f45','line-width':['interpolate',['linear'],['zoom'],11,1,15,2.2]}},
     {id:'trackCase', type:'line', source:'track', layout:{'line-join':'round','line-cap':'round'},
@@ -228,7 +233,7 @@ $('b-winter').onclick = () => setLook(false);
 $('b-sat').onclick = () => setLook(true);
 
 document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => map.flyTo({...VIEWS[b.dataset.v], duration:2200}));
-$('c-pistes').onchange = e => ['piste','pisteRoute','pisteCase','pisteArea'].forEach(l => map.setLayoutProperty(l,'visibility', e.target.checked?'visible':'none'));
+$('c-pistes').onchange = e => ['piste','pisteEdge','pisteRoute','pisteArea','pisteAreaEdge'].forEach(l => map.setLayoutProperty(l,'visibility', e.target.checked?'visible':'none'));
 $('c-lifts').onchange = e => map.setLayoutProperty('lift','visibility', e.target.checked?'visible':'none');
 $('c-3d').onchange = e => {
   if (e.target.checked){ map.setTerrain({source:'terrain', exaggeration:1.25}); map.easeTo({pitch:62}); }
@@ -282,11 +287,11 @@ async function loadPistes(){
   }
   if (!cached) status('Pistes unavailable (offline?)');
 }
-const count = g => { const p=g.features.filter(f=>f.properties.kind==='piste').length, l=g.features.length-p; return `${p} pistes · ${l} lifts`; };
+const count = g => { const p=g.features.filter(f=>f.properties.kind==='piste').length, l=g.features.length-p; return `${p} piste${p===1?'':'s'} · ${l} lift${l===1?'':'s'}`; };
 
 const popup = new maplibregl.Popup({closeButton:false, maxWidth:'240px'});
 map.on('click', e => {
-  const f = map.queryRenderedFeatures(e.point, {layers:['piste','pisteRoute','lift','pisteArea']})[0];
+  const f = map.queryRenderedFeatures(e.point, {layers:['piste','pisteEdge','pisteRoute','lift','pisteArea']})[0];
   if (!f) return;
   const p = f.properties, d = document.createElement('div');
   const b = document.createElement('b');
