@@ -1,6 +1,6 @@
 {
-  "name": "Kaprun 3D ski map",
-  "short_name": "Kaprun 3D",
+  "name": "Ski Trail",
+  "short_name": "Ski Trail",
   "id": "./",
   "start_url": "./",
   "scope": "./",
@@ -8,7 +8,7 @@
   "background_color": "#eef3f8",
   "theme_color": "#eef3f8",
   "icons": [
-    {"src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-    {"src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+    {"src": "ski-trail-icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "ski-trail-icon.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
   ]
 }

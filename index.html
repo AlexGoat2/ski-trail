@@ -2,15 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Kaprun 3D ski map</title>
+<title>Ski Trail</title>
+<meta name="version" content="5">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#eef3f8">
 <link rel="manifest" href="manifest.json">
-<link rel="icon" type="image/png" href="icon.png">
-<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" type="image/png" href="ski-trail-icon.png">
+<link rel="apple-touch-icon" href="ski-trail-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Kaprun 3D">
+<meta name="apple-mobile-web-app-title" content="Ski Trail">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
@@ -35,11 +36,13 @@ button:focus-visible,select:focus-visible,input:focus-visible,label:focus-within
 #top{position:fixed;top:calc(env(safe-area-inset-top) + 10px);left:10px;right:60px;display:flex;flex-direction:column;gap:6px;align-items:flex-start;pointer-events:none;z-index:2}
 #top>*{pointer-events:auto}
 #brand{background:var(--card);border-radius:14px;padding:8px 12px;box-shadow:0 2px 12px rgba(16,32,47,.18)}
-#brand h1{font-size:22px}#brand p{margin:0;font-size:12px;color:var(--mute)}
+#brand{position:relative}#brand h1{font-size:22px;padding-right:64px}
+#ver{position:absolute;top:0;right:0;min-width:56px;height:44px;padding:0 12px 8px;border:0;background:none;font-size:13px;font-weight:600;color:var(--blue);text-align:right;cursor:pointer}
+#brand p{margin:0;font-size:12px;color:var(--mute)}
 #status{background:var(--card);border-radius:999px;padding:6px 12px;font-size:12px;box-shadow:0 2px 12px rgba(16,32,47,.18);max-width:48vw}
 </style>
 <header id="top">
-  <div id="brand"><h1>Kaprun in 3D</h1><p>Kitzsteinhorn · Maiskogel</p></div>
+  <div id="brand"><h1>Ski Trail</h1><p>Kitzsteinhorn · Maiskogel</p><button id="ver" type="button" aria-label="Version. Tap to check for an update">v5</button></div>
   <div id="status" role="status">Loading terrain…</div>
 </header>
 
@@ -655,6 +658,20 @@ $('file').addEventListener('change', async e => {
 });
 
 $('sheet').addEventListener('toggle', () => { $('sumtxt').textContent = sheet.open ? 'Tap to fold' : 'Tap for controls'; });
+// version label: tap it to see whether GitHub has a newer page, and load it if so
+const VERSION = document.querySelector('meta[name=version]').content;
+$('ver').textContent = 'v' + VERSION;
+$('ver').onclick = async () => {
+  const before = $('status').textContent; status('Checking for an update…');
+  try {
+    const r = await fetch('./?check=' + Date.now(), {cache:'no-store'});
+    if (!r.ok) throw new Error(r.status);
+    const live = (await r.text()).match(/<meta name="version" content="(\d+)">/)?.[1];
+    if (live && +live > +VERSION){ status(`Loading v${live}…`); location.reload(); return; }
+    status(`v${VERSION} is the newest on GitHub`);
+  } catch(e){ status('Could not check, no connection'); }
+  setTimeout(() => { if (/newest|Could not check/.test($('status').textContent)) status(before); }, 3000);
+};
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(()=>{});
 }
 </script>

@@ -8,7 +8,7 @@ const LIBS = [
 ];
 self.addEventListener('install', e => {
   self.skipWaiting();
-  e.waitUntil(caches.open(APP).then(c => Promise.allSettled(['./', 'manifest.json', 'icon.png', ...LIBS].map(u => c.add(u)))));
+  e.waitUntil(caches.open(APP).then(c => Promise.allSettled(['./', 'manifest.json', 'ski-trail-icon.png', ...LIBS].map(u => c.add(u)))));
 });
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k.startsWith('kaprun-') && k !== APP && k !== TILES) await caches.delete(k);
@@ -43,7 +43,7 @@ async function networkFirst(req){
 }
 self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);
-  if (r.method !== 'GET') return;
+  if (r.method !== 'GET' || r.cache === 'no-store') return; // no-store: the update check
   if (u.origin === location.origin) e.respondWith(networkFirst(r));
   else if (u.pathname.includes('/elevation-tiles-prod/')) e.respondWith(cacheFirst(r, TILES));
   else if (/(^|\.)(unpkg\.com|cdnjs\.cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)$/.test(u.hostname)) e.respondWith(cacheFirst(r, APP));
