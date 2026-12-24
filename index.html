@@ -129,6 +129,7 @@ small{color:var(--mute);font-size:13px}
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/clipper-lib@6.4.2/clipper.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
@@ -160,6 +161,7 @@ const style = {
   version:8,
   sources:{ terrain:DEM, shade:DEM, sat:SAT,
     pistes:{type:'geojson', data:{type:'FeatureCollection',features:[]}, attribution:'Pistes © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'},
+    slopes:{type:'geojson', data:{type:'FeatureCollection',features:[]}, tolerance:0.1},
     track:{type:'geojson', data:{type:'FeatureCollection',features:[]}} },
   layers:[
     {id:'bg', type:'background', paint:{'background-color':'#f6f8fb'}},
@@ -167,18 +169,18 @@ const style = {
     {id:'shade', type:'hillshade', source:'shade', paint:{
       'hillshade-shadow-color':'#4d6385','hillshade-highlight-color':'#ffffff',
       'hillshade-accent-color':'#7f93b3','hillshade-exaggeration':0.65}},
+    {id:'slopeFill', type:'fill', source:'slopes', filter:['==',['get','part'],'fill'],
+      paint:{'fill-color':['get','col'],'fill-opacity':0.16,'fill-antialias':false}},
+    {id:'slopeEdge', type:'line', source:'slopes', filter:['all',['==',['get','part'],'edge'],['!=',['get','route'],true]],
+      layout:{'line-join':'round','line-cap':'round'}, paint:{'line-color':['get','col'],'line-width':0.8,'line-opacity':0.85}},
+    {id:'slopeRoute', type:'line', source:'slopes', filter:['all',['==',['get','part'],'edge'],['==',['get','route'],true]],
+      paint:{'line-color':['get','col'],'line-width':0.9,'line-opacity':0.85,'line-dasharray':[4,3]}},
+    // the original lines stay in the map unseen, so a tap can still find a piste's name
     {id:'pisteArea', type:'fill', source:'pistes', filter:['all',['==',['get','kind'],'piste'],['==',['geometry-type'],'Polygon']],
-      paint:{'fill-color':['get','col'],'fill-opacity':0.14}},
-    {id:'pisteAreaEdge', type:'line', source:'pistes', filter:['all',['==',['get','kind'],'piste'],['==',['geometry-type'],'Polygon']],
-      paint:{'line-color':['get','col'],'line-width':0.6,'line-opacity':0.75}},
+      paint:{'fill-color':['get','col'],'fill-opacity':0}},
     {id:'piste', type:'line', source:'pistes', filter:['all',['==',['get','kind'],'piste'],['!=',['geometry-type'],'Polygon']],
       layout:{'line-join':'round','line-cap':'round'},
-      paint:{'line-color':['get','col'],'line-opacity':0.14,'line-width':RIBBON}},
-    {id:'pisteEdge', type:'line', source:'pistes', filter:['all',['==',['get','kind'],'piste'],['!=',['geometry-type'],'Polygon'],['!=',['get','route'],true]],
-      layout:{'line-join':'round','line-cap':'round'},
-      paint:{'line-color':['get','col'],'line-opacity':0.75,'line-width':0.6,'line-gap-width':RIBBON}},
-    {id:'pisteRoute', type:'line', source:'pistes', filter:['all',['==',['get','kind'],'piste'],['!=',['geometry-type'],'Polygon'],['==',['get','route'],true]],
-      paint:{'line-color':'#f28c00','line-opacity':0.8,'line-width':0.7,'line-gap-width':RIBBON,'line-dasharray':[3,2]}},
+      paint:{'line-color':['get','col'],'line-opacity':0,'line-width':RIBBON}},
     {id:'lift', type:'line', source:'pistes', filter:['==',['get','kind'],'lift'],
       paint:{'line-color':'#3a3f45','line-width':['interpolate',['linear'],['zoom'],11,1,15,2.2]}},
     {id:'trackCase', type:'line', source:'track', layout:{'line-join':'round','line-cap':'round'},
@@ -233,7 +235,7 @@ $('b-winter').onclick = () => setLook(false);
 $('b-sat').onclick = () => setLook(true);
 
 document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => map.flyTo({...VIEWS[b.dataset.v], duration:2200}));
-$('c-pistes').onchange = e => ['piste','pisteEdge','pisteRoute','pisteArea','pisteAreaEdge'].forEach(l => map.setLayoutProperty(l,'visibility', e.target.checked?'visible':'none'));
+$('c-pistes').onchange = e => ['slopeFill','slopeEdge','slopeRoute','piste','pisteArea'].forEach(l => map.setLayoutProperty(l,'visibility', e.target.checked?'visible':'none'));
 $('c-lifts').onchange = e => map.setLayoutProperty('lift','visibility', e.target.checked?'visible':'none');
 $('c-3d').onchange = e => {
   if (e.target.checked){ map.setTerrain({source:'terrain', exaggeration:1.25}); map.easeTo({pitch:62}); }
@@ -242,9 +244,133 @@ $('c-3d').onchange = e => {
 
 // ---------- pistes from OpenStreetMap ----------
 const DIFF = {novice:'#1f63e0', easy:'#1f63e0', intermediate:'#e3262b', advanced:'#111111', expert:'#111111', freeride:'#f28c00', extreme:'#f28c00'};
-const CACHE = 'kaprun-pistes-v1';
+const CACHE = 'kaprun-pistes-v2', OLD_CACHE = 'kaprun-pistes-v1';
 const Q = `[out:json][timeout:40];(way["piste:type"="downhill"](${BBOX[1]},${BBOX[0]},${BBOX[3]},${BBOX[2]});relation["piste:type"="downhill"](${BBOX[1]},${BBOX[0]},${BBOX[3]},${BBOX[2]});way["aerialway"](${BBOX[1]},${BBOX[0]},${BBOX[3]},${BBOX[2]}););out geom;`;
 const MIRRORS = ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+
+// joins the pieces of an area's edge into closed rings
+function joinRings(parts){
+  const same = (a,b) => a[0]===b[0] && a[1]===b[1], rings = []; parts = parts.map(p=>p.slice());
+  while (parts.length){
+    const r = parts.shift();
+    while (!same(r[0], r.at(-1))){
+      const i = parts.findIndex(p => same(p[0],r.at(-1)) || same(p.at(-1),r.at(-1)));
+      if (i<0) break;
+      const p = parts.splice(i,1)[0]; if (!same(p[0],r.at(-1))) p.reverse();
+      r.push(...p.slice(1));
+    }
+    if (r.length>3 && same(r[0], r.at(-1))) rings.push(r);
+  }
+  return rings;
+}
+
+// ---------- merge separate piste lines and areas into whole slopes ----------
+// OpenStreetMap stores a slope as many centre lines plus some areas. Here every line becomes a
+// band, everything that touches or runs side by side is joined, and only the outer edge is kept.
+const HALF = 17.5;       // half the width of a band, metres
+const GAP = 16;          // gaps up to twice this between neighbouring runs are filled
+const MIN_HOLE = 6000;   // enclosed patches smaller than this (m2) are filled
+const EASE = {'#1f63e0':0, '#e3262b':1, '#111111':2, '#6b7682':3, '#f28c00':4}; // order at crossings
+function mergePistes(geo){
+  const C = ClipperLib, CT = C.ClipType, PT = C.PolyType, NZ = C.PolyFillType.pftNonZero;
+  const LAT0 = 47.23, S = 100, KY = 110574*S, KX = 111320*Math.cos(LAT0*Math.PI/180)*S;
+  const LON0 = 12.71, M2 = S*S;
+  const P = c => ({X:Math.round((c[0]-LON0)*KX), Y:Math.round((c[1]-LAT0)*KY)});
+  const L = p => [+(p.X/KX+LON0).toFixed(6), +(p.Y/KY+LAT0).toFixed(6)];
+  const area = p => Math.abs(C.Clipper.Area(p))/M2;
+  const run = (type, subj, clip) => { const c = new C.Clipper(), out = new C.Paths();
+    if (subj.length) c.AddPaths(subj, PT.ptSubject, true);
+    if (clip && clip.length) c.AddPaths(clip, PT.ptClip, true);
+    c.Execute(type, out, NZ, NZ); return out; };
+  const union = a => run(CT.ctUnion, a);
+  const minus = (a,b) => b.length ? run(CT.ctDifference, a, b) : a;
+  const both = (a,b) => a.length && b.length ? run(CT.ctIntersection, a, b) : [];
+  const grow = (paths, m, end) => { if (!paths.length) return [];
+    const o = new C.ClipperOffset(2, 0.3*S), out = new C.Paths();
+    o.AddPaths(paths, C.JoinType.jtRound, end ?? C.EndType.etClosedPolygon); o.Execute(out, m*S); return out; };
+  const openMinus = (lines, clip) => { if (!clip.length || !lines.length) return lines;
+    const c = new C.Clipper(), t = new C.PolyTree();
+    c.AddPaths(lines, PT.ptSubject, false); c.AddPaths(clip, PT.ptClip, true);
+    c.Execute(CT.ctDifference, t, NZ, NZ); return C.Clipper.OpenPathsFromPolyTree(t); };
+  const len = p => { let s=0; for (let i=1;i<p.length;i++) s += Math.hypot(p[i].X-p[i-1].X, p[i].Y-p[i-1].Y); return s/S; };
+
+  // sort everything by colour
+  const lines = {}, areas = [], seen = new Set();
+  for (const f of geo.features){
+    if (f.properties.kind !== 'piste') continue;
+    const g = f.geometry, col = f.properties.col;
+    if (g.type === 'Polygon' || g.type === 'MultiPolygon'){
+      for (const rings of g.type === 'Polygon' ? [g.coordinates] : g.coordinates){
+        const r = rings.map((c,i) => { const p = c.map(P); if (C.Clipper.Orientation(p) !== (i===0)) p.reverse(); return p; });
+        areas.push({col, paths:union(r)});
+      }
+    } else for (const c of g.type === 'LineString' ? [g.coordinates] : g.coordinates){
+      const p = c.map(P), key = col + p.map(q=>q.X+','+q.Y).join(';');
+      if (p.length < 2 || seen.has(key)) continue;
+      seen.add(key); (lines[col] ??= []).push(p);
+    }
+  }
+  // an area without a difficulty takes the colour of the runs inside it
+  for (const a of areas) if (a.col === '#6b7682'){
+    let best = 0;
+    for (const col in lines){ if (col === a.col) continue;
+      const inside = lines[col].reduce((s,p)=>s+len(p),0) - openMinus(lines[col], a.paths).reduce((s,p)=>s+len(p),0);
+      if (inside > best){ best = inside; a.col = col; } }
+  }
+  const cols = [...new Set([...Object.keys(lines), ...areas.map(a=>a.col)])].sort((a,b)=>(EASE[a]??3)-(EASE[b]??3));
+
+  // one non-overlapping region per colour: runs first (easiest on top), then mapped areas
+  const region = {}; let taken = [];
+  const claim = (col, paths) => { const add = minus(paths, taken); region[col] = union([...(region[col]||[]), ...add]); taken = union([...taken, ...paths]); };
+  const areaOf = col => union(areas.filter(a=>a.col===col).flatMap(a=>a.paths));
+  const steps = [];
+  for (const col of cols){
+    const own = areaOf(col);   // inside its own mapped area a run needs no band, the area has the true width
+    const rest = openMinus(lines[col]||[], own);
+    steps.push([col, grow(rest, HALF, C.EndType.etOpenRound), own]);
+  }
+  for (const [col, band] of steps) if (col !== '#f28c00') claim(col, band);
+  for (const [col, , own] of steps) claim(col, own);
+  for (const [col, band] of steps) if (col === '#f28c00') claim(col, band);
+
+  // whole slopes: close gaps between neighbours, fill small enclosed patches, soften corners
+  let whole = grow(grow(taken, GAP), -GAP);
+  whole = whole.filter(p => C.Clipper.Area(p) > 0 || area(p) >= MIN_HOLE);
+  whole = union([...grow(grow(whole, -8), 8), ...taken]).filter(p => C.Clipper.Area(p) > 0 || area(p) >= MIN_HOLE);
+  // hand the filled gaps to the nearest colour
+  let left = minus(whole, taken);
+  left = both(left, grow(grow(left, -0.8), 0.9)); // ignore hair-thin leftovers along the edge
+  for (const reach of [GAP*0.6, GAP*1.2, 80]) for (const col of cols){
+    const got = both(left, grow(region[col]||[], reach));
+    if (got.length){ region[col] = union([...region[col], ...got]); left = minus(left, got); }
+  }
+
+  for (const col of cols) region[col] = both(grow(grow(region[col]||[], 1.5), -1.5), whole); // close pinholes
+
+  // fills, and the outer edge only: drop every bit of outline that lies between two colours
+  const inner = grow(whole, -0.6), feats = [];
+  for (const col of cols){
+    const r = (region[col]||[]); if (!r.length) continue;
+    const c = new C.Clipper(), t = new C.PolyTree();
+    c.AddPaths(r, PT.ptSubject, true); c.Execute(CT.ctUnion, t, NZ, NZ);
+    const ring = p => { const o = p.map(L); o.push(o[0]); return o; };
+    const polys = C.JS.PolyTreeToExPolygons(t).filter(e => area(e.outer) > 60).map(e => [ring(e.outer), ...e.holes.filter(h=>area(h)>60).map(ring)]);
+    const edge = openMinus(r.map(p => [...p, p[0]]), inner).filter(p => len(p) > 4);
+    const props = {col, route: col === '#f28c00'};
+    feats.push({type:'Feature', properties:{...props, part:'fill'}, geometry:{type:'MultiPolygon', coordinates:polys}});
+    feats.push({type:'Feature', properties:{...props, part:'edge'}, geometry:{type:'MultiLineString', coordinates:edge.map(p=>p.map(L))}});
+  }
+  return {type:'FeatureCollection', features:feats};
+}
+
+function showPistes(geo){
+  map.getSource('pistes').setData(geo);
+  try { map.getSource('slopes').setData(mergePistes(geo)); status('Pistes and lifts loaded'); }
+  catch(e){ // merging failed: show the plain bands instead
+    map.setPaintProperty('piste','line-opacity',0.2); map.setPaintProperty('pisteArea','fill-opacity',0.16);
+    status('Pistes loaded, not merged');
+  }
+}
 
 function toGeo(osm){
   const feats = [];
@@ -254,16 +380,25 @@ function toGeo(osm){
     const route = d==='freeride' || /route/i.test(t['piste:grooming']||'') || /skiroute|ski route/i.test(t.name||'');
     return {kind:'piste', name:t['piste:name']||t.name||'', ref:t['piste:ref']||t.ref||'', diff:d, route, col: route ? '#f28c00' : (DIFF[d]||'#6b7682')};
   };
-  for (const el of osm.elements||[]){
+  const els = osm.elements||[], own = new Set(els.filter(e=>e.type==='way').map(e=>e.id));
+  for (const el of els){
     const t = el.tags||{};
     if (el.type==='way' && el.geometry){
       const c = el.geometry.map(p=>[p.lon,p.lat]);
       const closed = c.length>3 && c[0][0]===c.at(-1)[0] && c[0][1]===c.at(-1)[1];
-      const area = closed && t.area==='yes' && !t.aerialway;
+      const area = closed && !t.aerialway && (t.area==='yes' || !!t['area:piste:type'] || t.landuse==='winter_sports');
       feats.push({type:'Feature', properties:props(t), geometry: area ? {type:'Polygon',coordinates:[c]} : {type:'LineString',coordinates:c}});
     } else if (el.type==='relation' && el.members){
-      const lines = el.members.filter(m=>m.type==='way' && m.geometry).map(m=>m.geometry.map(p=>[p.lon,p.lat]));
-      if (lines.length) feats.push({type:'Feature', properties:props(t), geometry:{type:'MultiLineString',coordinates:lines}});
+      const ways = el.members.filter(m=>m.type==='way' && m.geometry);
+      const pts = m => m.geometry.map(p=>[p.lon,p.lat]);
+      if (t.type==='multipolygon'){
+        const outer = joinRings(ways.filter(m=>m.role!=='inner').map(pts)), inner = joinRings(ways.filter(m=>m.role==='inner').map(pts));
+        if (outer.length) feats.push({type:'Feature', properties:props(t), geometry: outer.length===1
+          ? {type:'Polygon',coordinates:[outer[0],...inner]} : {type:'MultiPolygon',coordinates:outer.map((o,i)=>i?[o]:[o,...inner])}});
+      } else { // a named route: its members are usually in the list already
+        const lines = ways.filter(m=>!own.has(m.ref)).map(pts);
+        if (lines.length) feats.push({type:'Feature', properties:props(t), geometry:{type:'MultiLineString',coordinates:lines}});
+      }
     }
   }
   return {type:'FeatureCollection', features:feats};
@@ -272,26 +407,26 @@ function toGeo(osm){
 async function loadPistes(){
   let cached = null;
   try { cached = JSON.parse(localStorage.getItem(CACHE)||'null'); } catch(e){}
-  if (cached && cached.geo){ map.getSource('pistes').setData(cached.geo); status(count(cached.geo)); }
+  if (!cached) try { cached = JSON.parse(localStorage.getItem(OLD_CACHE)||'null'); if (cached) cached.at = 0; } catch(e){} // saved by an earlier version: use it, but refresh
+  if (cached && cached.geo) showPistes(cached.geo);
   if (cached && Date.now()-cached.at < 7*864e5) return;
   for (const url of MIRRORS){
     try {
       const r = await fetch(url, {method:'POST', body:'data='+encodeURIComponent(Q), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
       if (!r.ok) throw new Error(r.status);
       const geo = toGeo(await r.json());
-      map.getSource('pistes').setData(geo);
-      status(count(geo));
-      try { localStorage.setItem(CACHE, JSON.stringify({at:Date.now(), geo})); } catch(e){}
+      if (!geo.features.some(f=>f.properties.kind==='piste')) throw new Error('empty answer');
+      showPistes(geo);
+      try { localStorage.setItem(CACHE, JSON.stringify({at:Date.now(), geo})); localStorage.removeItem(OLD_CACHE); } catch(e){}
       return;
     } catch(e){}
   }
   if (!cached) status('Pistes unavailable (offline?)');
 }
-const count = g => { const p=g.features.filter(f=>f.properties.kind==='piste').length, l=g.features.length-p; return `${p} piste${p===1?'':'s'} · ${l} lift${l===1?'':'s'}`; };
 
 const popup = new maplibregl.Popup({closeButton:false, maxWidth:'240px'});
 map.on('click', e => {
-  const f = map.queryRenderedFeatures(e.point, {layers:['piste','pisteEdge','pisteRoute','lift','pisteArea']})[0];
+  const f = map.queryRenderedFeatures(e.point, {layers:['lift','piste','pisteArea']})[0];
   if (!f) return;
   const p = f.properties, d = document.createElement('div');
   const b = document.createElement('b');
