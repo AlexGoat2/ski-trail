@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Ski Trail</title>
-<meta name="version" content="8">
+<meta name="version" content="9">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#eef3f8">
 <link rel="manifest" href="manifest.json">
@@ -52,7 +52,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,label:focus-within
 #avcard>*{margin:0 0 8px}#avcard>:last-child{margin:0}#avcard .arow{display:flex;gap:9px;align-items:center}#avcard a{color:var(--blue);font-weight:600;display:inline-block;padding:8px 0}
 </style>
 <header id="top">
-  <div id="brand"><h1>Ski Trail</h1><p>Kitzsteinhorn · Maiskogel</p><button id="ver" type="button" aria-label="Version. Tap to check for an update">v8</button></div>
+  <div id="brand"><h1>Ski Trail</h1><p>Kitzsteinhorn · Maiskogel</p><button id="ver" type="button" aria-label="Version. Tap to check for an update">v9</button></div>
   <div id="line"><div id="status" role="status">Loading terrain…</div>
     <button id="refresh" type="button" aria-label="Refresh lifts, pistes and avalanche danger"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5A8 8 0 1 0 18 17.3"/><path d="M20.5 5.5v6h-6"/></svg></button></div>
   <button id="av" type="button" aria-expanded="false" aria-controls="avcard"><i class="lvl">?</i><span>Avalanche danger…</span></button>
@@ -148,11 +148,14 @@ small{color:var(--mute);font-size:13px}
 </style>
 <section id="trk" hidden>
   <h2 id="trkname">Your run</h2>
+  <div id="trkerr" role="alert"></div>
+  <div id="trkbody">
   <div class="stats" id="stats"></div>
-  <div class="row"><div class="lab">Colour track by</div>
-    <div class="seg" role="group" aria-label="Colour track by">
-      <button id="m-edge" aria-pressed="true">Edge angle</button>
+  <div class="row"><div class="lab">Show as</div>
+    <div class="seg" role="group" aria-label="Show as">
+      <button id="m-line" aria-pressed="true">Yellow line</button>
       <button id="m-speed" aria-pressed="false">Speed</button>
+      <button id="m-edge" aria-pressed="false" hidden>Edge angle</button>
     </div>
   </div>
   <div class="row" id="axisrow"><div class="lab">Tilt axis (pick the one that matched your foot-tilt test)</div>
@@ -162,21 +165,25 @@ small{color:var(--mute);font-size:13px}
       <button data-ax="pitch" aria-pressed="false">Pitch</button>
     </div>
   </div>
-  <div class="row"><small id="lo">0</small><div id="ramp"></div><small id="hi">60°</small></div>
+  <div class="row" id="ramprow"><small id="lo">0</small><div id="ramp"></div><small id="hi">60°</small></div>
   <svg id="chart" aria-label="Track timeline"></svg>
   <input id="scrub" type="range" min="0" max="0" value="0" aria-label="Move along the track">
   <div id="readout"></div>
+  </div>
 </section>
 
 <style>
-#load{margin:6px 0 0;flex-wrap:nowrap}#load .btn{flex:none}
+#load{margin:6px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.up{display:grid;gap:1px;align-content:center;min-height:50px;border:1px solid var(--line);border-radius:12px;padding:6px 12px;background:#fff;text-align:left;line-height:1.2;cursor:pointer}
+.up b{font-size:14px}.up span{font-size:13px;color:var(--mute)}.up.main{background:var(--ink);border-color:var(--ink);color:#fff}.up.main span{color:#c6d2df}
+.up:disabled{background:#f1f4f8;color:var(--mute);border-style:dashed;cursor:default}
 .snl{font-size:14px;min-width:128px}#snowrow{margin:0}#snowrow input{min-height:38px}
-#file{position:absolute;opacity:0;width:1px;height:1px}
+#file-head{position:absolute;opacity:0;width:1px;height:1px}
 </style>
-<div id="load" class="row">
-  <label class="btn main" for="file" style="display:inline-flex;align-items:center">Load a recording</label>
-  <input id="file" type="file" accept=".zip,.csv,.gpx,application/zip,text/csv">
-  <small>Sensor Logger zip, CSV or GPX. Stays on your phone.</small>
+<div id="load" role="group" aria-label="Load a recording">
+  <label class="up main" for="file-head"><b>AirPods on head</b><span>Load recording</span></label>
+  <input id="file-head" type="file" accept=".json,.zip,.csv,.gpx,application/json,application/zip,text/csv">
+  <button class="up" id="file-boots" type="button" disabled><b>AirPods on boots</b><span>Coming later</span></button>
 </div>
 
 <!-- runs in the background, so working out the slopes can never freeze the page -->
@@ -380,9 +387,9 @@ const style = {
     {id:'lift', type:'line', source:'pistes', filter:['==',['get','kind'],'lift'],
       paint:{'line-color':'#3a3f45','line-width':['interpolate',['linear'],['zoom'],11,1.2,15,2.6]}},
     {id:'trackCase', type:'line', source:'track', layout:{'line-join':'round','line-cap':'round'},
-      paint:{'line-color':'#ffffff','line-width':['interpolate',['linear'],['zoom'],11,4,16,10]}},
+      paint:{'line-color':'#2a2410','line-width':['interpolate',['linear'],['zoom'],11,3.6,14,5.6,17,9]}},
     {id:'track', type:'line', source:'track', layout:{'line-join':'round','line-cap':'round'},
-      paint:{'line-color':'#888','line-width':['interpolate',['linear'],['zoom'],11,2.5,16,6]}}
+      paint:{'line-color':'#ffd500','line-width':['interpolate',['linear'],['zoom'],11,2.2,14,3.6,17,6.5]}}
   ]
 };
 
@@ -873,7 +880,7 @@ map.on('mousemove', e => { if (!e.originalEvent.buttons) map.getCanvas().style.c
 
 // ---------- recordings ----------
 let T = null;       // track: [{t,lon,lat,alt,spd,edge}]
-let mode = 'edge', axis = 'auto', motion = null;
+let mode = 'line', axis = 'auto', motion = null;   // motion: only for AirPods on the boots
 
 function parseCSV(txt){
   const lines = txt.replace(/\r/g,'').split('\n').filter(Boolean);
@@ -884,8 +891,10 @@ const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : null
 const tsec = r => r.time!=null && num(r.time)>1e15 ? num(r.time)/1e9 : (num(r.time)>1e9 ? num(r.time) : num(r.seconds_elapsed));
 
 function parseLocation(rows){
-  return rows.map(r => ({t:tsec(r), lat:num(r.latitude), lon:num(r.longitude), alt:num(r.altitude), spd:num(r.speed)}))
-    .filter(p => p.t!=null && p.lat!=null && p.lon!=null);
+  const pts = rows.map(r => ({t:tsec(r), lat:num(r.latitude), lon:num(r.longitude), alt:num(r.altitudeAboveMeanSeaLevel) ?? num(r.altitude),
+      spd:num(r.speed), dir:num(r.bearing), acc:num(r.horizontalAccuracy), run:num(r.seconds_elapsed)}))
+    .filter(p => p.t!=null && p.lat!=null && p.lon!=null && (p.run==null || p.run > -1));   // a phone first repeats old positions
+  return pts;
 }
 function parseGPX(txt){
   const doc = new DOMParser().parseFromString(txt,'application/xml');
@@ -953,22 +962,41 @@ function fillSpeed(){
   }
 }
 
+// The phone notes a position once a second, plus how fast and which way you were going. Both together give
+// a curve that passes through every noted position and leaves it in the right direction, instead of straight pieces.
+function curve(a, b){
+  const from = [a.lon,a.lat], to = [b.lon,b.lat], h = b.t - a.t, ok = p => p.spd > 2.5 && p.dir != null && p.dir >= 0;
+  if (!(h > 0 && h < 4) || !ok(a) || !ok(b)) return [from, to];
+  const KY = 110574, KX = 111320*Math.cos(a.lat*Math.PI/180), x = (b.lon-a.lon)*KX, y = (b.lat-a.lat)*KY, gap = Math.hypot(x,y);
+  if (gap < 1.5) return [from, to];
+  const v = p => { const m = Math.min(p.spd*h, gap*1.6), r = p.dir*Math.PI/180; return [m*Math.sin(r), m*Math.cos(r)]; }, va = v(a), vb = v(b), out = [from];
+  for (let i=1;i<8;i++){ const u=i/8, q=u*u, c=q*u, k1=c-2*q+u, k2=3*q-2*c, k3=c-q;
+    out.push([a.lon+(k1*va[0]+k2*x+k3*vb[0])/KX, a.lat+(k1*va[1]+k2*y+k3*vb[1])/KY]); }
+  return [...out, to];
+}
+
 const RAMPS = {
+  line:  {key:'kmh'},
   edge:  {stops:[0,'#2b6cb0',15,'#38b2ac',30,'#ecc94b',45,'#ed8936',60,'#e3262b'], lo:'0°', hi:'60°+', key:'edge'},
   speed: {stops:[0,'#2b6cb0',20,'#38b2ac',40,'#ecc94b',60,'#ed8936',80,'#e3262b'], lo:'0', hi:'80 km/h', key:'kmh'}
 };
 function drawTrack(){
   const R = RAMPS[mode], k = R.key, feats = [];
-  for (let i=1;i<T.length;i++){
+  if (mode === 'line'){
+    const all = [[T[0].lon,T[0].lat]]; for (let i=1;i<T.length;i++) all.push(...curve(T[i-1],T[i]).slice(1));
+    feats.push({type:'Feature', properties:{}, geometry:{type:'LineString', coordinates:all}});
+  } else for (let i=1;i<T.length;i++){
     const v = T[i][k] ?? T[i-1][k];
-    feats.push({type:'Feature', properties:{v: v==null ? -1 : v},
-      geometry:{type:'LineString', coordinates:[[T[i-1].lon,T[i-1].lat],[T[i].lon,T[i].lat]]}});
+    feats.push({type:'Feature', properties:{v: v==null ? -1 : v}, geometry:{type:'LineString', coordinates:curve(T[i-1],T[i])}});
   }
   map.getSource('track').setData({type:'FeatureCollection', features:feats});
-  map.setPaintProperty('track','line-color', ['case',['<',['get','v'],0],'#8a96a3',['interpolate',['linear'],['get','v'],...R.stops]]);
-  const css = []; for (let i=0;i<R.stops.length;i+=2) css.push(`${R.stops[i+1]} ${R.stops[i]/R.stops.at(-2)*100}%`);
-  $('ramp').style.background = `linear-gradient(90deg,${css.join(',')})`;
-  $('lo').textContent = R.lo; $('hi').textContent = R.hi;
+  map.setPaintProperty('track','line-color', mode === 'line' ? '#ffd500' : ['case',['<',['get','v'],0],'#8a96a3',['interpolate',['linear'],['get','v'],...R.stops]]);
+  $('ramprow').hidden = mode === 'line';
+  if (R.stops){
+    const css = []; for (let i=0;i<R.stops.length;i+=2) css.push(`${R.stops[i+1]} ${R.stops[i]/R.stops.at(-2)*100}%`);
+    $('ramp').style.background = `linear-gradient(90deg,${css.join(',')})`;
+    $('lo').textContent = R.lo; $('hi').textContent = R.hi;
+  }
   drawChart();
 }
 
@@ -1002,57 +1030,73 @@ $('scrub').addEventListener('input', e => showPoint(+e.target.value));
 $('scrub').addEventListener('change', e => { const p=T[+e.target.value]; if (p) map.easeTo({center:[p.lon,p.lat], offset:[0,-sheetH()/2], duration:600}); });
 
 function stats(){
-  let dist=0, drop=0;
-  for (let i=1;i<T.length;i++){ dist += hav(T[i-1],T[i]); const da=(T[i].alt??0)-(T[i-1].alt??0); if (da<0 && T[i].alt!=null && T[i-1].alt!=null) drop -= da; }
-  const dur = T.at(-1).t!=null && T[0].t!=null ? (T.at(-1).t - T[0].t) : null;
-  const vmax = Math.max(...T.map(p=>p.kmh||0)), emax = Math.max(...T.map(p=>p.edge??-1));
+  let dist=0, drop=0, moving=0, top = null;
+  for (let i=1;i<T.length;i++){
+    const d = hav(T[i-1],T[i]), dt = (T[i].t??0)-(T[i-1].t??0);
+    if ((T[i].kmh||0) > 3){ dist += d; if (dt < 10) moving += dt; }          // standing still, GPS wanders about
+  }
+  for (const p of T) if (p.alt != null){ if (top == null || p.alt > top + 4) top = p.alt; else if (p.alt < top - 4){ drop += top - p.alt; top = p.alt; } }
+  const dur = T.at(-1).t!=null && T[0].t!=null ? T.at(-1).t - T[0].t : null, mm = t => t >= 3600 ? Math.floor(t/3600)+' h '+String(Math.floor(t%3600/60)).padStart(2,'0') : Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+  const vmax = T.reduce((m,p)=>Math.max(m,p.kmh||0),0), acc = T.filter(p => p.acc > 0 && p.kmh > 3).map(p=>p.acc).sort((a,b)=>a-b);
   const items = [
-    [(dist/1000).toFixed(1)+' km','distance'], [Math.round(drop)+' m','down (GPS)'],
-    [dur!=null ? Math.floor(dur/3600)+'h '+String(Math.round(dur%3600/60)).padStart(2,'0') : '—','time'],
-    [vmax.toFixed(0)+' km/h','top speed'], [emax>=0 ? emax.toFixed(0)+'°' : '—','max edge'], [T.length,'GPS points']
+    [(dist/1000).toFixed(1)+' km','distance'], [Math.round(drop)+' m','descent'], [dur!=null ? mm(dur) : '—','time'],
+    [vmax.toFixed(0)+' km/h','top speed'], [moving ? (dist/moving*3.6).toFixed(0)+' km/h' : '—','average moving'],
+    motion ? [Math.max(0,...T.map(p=>p.edge??0)).toFixed(0)+'°','max edge'] : [acc.length ? '± '+Math.round(acc[acc.length>>1])+' m' : '—','GPS accuracy']
   ];
   const st = $('stats'); st.textContent = '';
   for (const [b,s] of items){ const d=document.createElement('div'), bb=document.createElement('b'), ss=document.createElement('span'); bb.textContent=b; ss.textContent=s; d.append(bb,ss); st.append(d); }
 }
 
-function setMode(m){ mode = m; $('m-edge').setAttribute('aria-pressed', m==='edge'); $('m-speed').setAttribute('aria-pressed', m==='speed'); drawTrack(); }
-$('m-edge').onclick = () => setMode('edge');
-$('m-speed').onclick = () => setMode('speed');
+function setMode(m){ mode = m; for (const k of ['line','speed','edge']) $('m-'+k).setAttribute('aria-pressed', k === m); drawTrack(); }
+for (const k of ['line','speed','edge']) $('m-'+k).onclick = () => setMode(k);
 document.querySelectorAll('[data-ax]').forEach(b => b.onclick = () => {
   axis = b.dataset.ax; document.querySelectorAll('[data-ax]').forEach(x=>x.setAttribute('aria-pressed', x===b));
   applyMotion(); stats(); drawTrack(); showPoint(+$('scrub').value);
 });
 
-$('file').addEventListener('change', async e => {
-  const f = e.target.files[0]; if (!f) return;
+// Sensor Logger's JSON is one long list with every sensor mixed together
+function parseJSON(txt){
+  const all = JSON.parse(txt), rows = (Array.isArray(all) ? all : Object.values(all)).flat(), of = re => rows.filter(r => re.test(r?.sensor||''));
+  return {loc:parseLocation(of(/^location$/i)), head:of(/^headphone/i)};
+}
+// place: where the AirPods were. On the head they say nothing about the skis, so only the GPS line is used.
+async function loadRecording(f, place){
+  if (!f) return;
   status('Reading ' + f.name + '…');
+  await new Promise(r => setTimeout(r, 30));   // let the label show before the heavy reading starts
   try {
-    let loc = null; motion = null;
+    let loc = null, head = null;
     if (/\.zip$/i.test(f.name)){
-      const zip = await JSZip.loadAsync(f), names = Object.keys(zip.files);
-      const ln = names.find(n => /(^|\/)location\.csv$/i.test(n)) || names.find(n => /location/i.test(n) && /\.csv$/i.test(n));
-      const hn = names.find(n => /headphone/i.test(n) && /\.csv$/i.test(n));
-      if (!ln) throw new Error('No Location.csv in this zip. Files: ' + names.join(', '));
-      loc = parseLocation(parseCSV(await zip.file(ln).async('string')));
-      if (hn) motion = prepMotion(parseCSV(await zip.file(hn).async('string')));
-    } else if (/\.gpx$/i.test(f.name)) {
-      loc = parseGPX(await f.text());
-    } else {
-      loc = parseLocation(parseCSV(await f.text()));
-    }
-    if (!loc || loc.length < 2) throw new Error('No GPS points found');
+      const zip = await JSZip.loadAsync(f), names = Object.keys(zip.files), read = n => zip.file(n).async('string');
+      const ln = names.find(n => /(^|\/)location\.csv$/i.test(n)) || names.find(n => /location/i.test(n) && /\.csv$/i.test(n)), jn = names.find(n => /\.json$/i.test(n));
+      if (ln){
+        loc = parseLocation(parseCSV(await read(ln)));
+        const hn = place === 'boots' && names.find(n => /headphone/i.test(n) && /\.csv$/i.test(n)); if (hn) head = parseCSV(await read(hn));
+      } else if (jn) ({loc, head} = parseJSON(await read(jn)));
+      else throw new Error('No location data in this zip. Was Location switched on?');
+    } else if (/\.gpx$/i.test(f.name)) loc = parseGPX(await f.text());
+    else if (/\.csv$/i.test(f.name)) loc = parseLocation(parseCSV(await f.text()));
+    else ({loc, head} = parseJSON(await f.text()));
+    if (!loc || loc.length < 2) throw new Error('No GPS points in this file. Was Location switched on?');
+    motion = place === 'boots' && head?.length ? prepMotion(head) : null;
     T = loc.sort((a,b)=>(a.t??0)-(b.t??0));
     fillSpeed(); applyMotion();
-    showRun(); $('axisrow').hidden = !motion;
-    $('trkname').textContent = f.name.replace(/\.[^.]+$/,'');
+    showRun(); $('trkbody').hidden = false; $('axisrow').hidden = $('m-edge').hidden = !motion;
+    $('trkname').textContent = f.name.replace(/\.[^.]+$/,'').replace(/^.*[\\/]/,'');
     $('scrub').max = T.length-1; $('scrub').value = 0;
-    setMode(motion ? 'edge' : 'speed');
+    setMode(motion ? 'edge' : 'line');
     stats(); showPoint(0);
     const lons = T.map(p=>p.lon), lats = T.map(p=>p.lat);
-    map.fitBounds([[Math.min(...lons),Math.min(...lats)],[Math.max(...lons),Math.max(...lats)]], {padding:{top:150,left:40,right:60,bottom:sheetH()+30}, pitch:60, duration:1800});
-    status(motion ? 'Track + edge angles loaded' : 'Track loaded (no motion file)');
-  } catch(err){ status('Could not read file'); $('readout').textContent = String(err.message||err); showRun(); }
-});
+    map.fitBounds([[Math.min(...lons),Math.min(...lats)],[Math.max(...lons),Math.max(...lats)]], {padding:{top:150,left:40,right:60,bottom:sheetH()+30}, pitch:55, duration:1800});
+    status('Your run is on the map');
+  } catch(err){
+    status('Could not read this file'); showRun(); $('trkbody').hidden = !T;
+    if (!T) $('trkname').textContent = 'No run loaded';
+    $('trkerr').textContent = err instanceof SyntaxError ? 'This file is damaged or not a Sensor Logger export.' : String(err.message||err); return;
+  }
+  $('trkerr').textContent = '';
+}
+$('file-head').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; loadRecording(f, 'head'); });
 
 $('sheet').addEventListener('toggle', () => { $('sumtxt').textContent = sheet.open ? 'Tap to fold' : 'Tap for controls'; });
 // version label: tap it to see whether GitHub has a newer page, and load it if so
