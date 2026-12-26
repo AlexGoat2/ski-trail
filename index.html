@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Ski Trail</title>
-<meta name="version" content="6">
+<meta name="version" content="7">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#eef3f8">
 <link rel="manifest" href="manifest.json">
@@ -21,6 +21,7 @@
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 .maplibregl-ctrl-top-right{top:env(safe-area-inset-top)!important}
+@media(max-width:759px){.maplibregl-ctrl-bottom-right{bottom:calc(env(safe-area-inset-bottom) + 66px)!important}}
 html,body{margin:0;height:100%;overflow:hidden;background:#eef3f8;color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif}
 #map{position:fixed;inset:0}
 h1,h2{font-family:"Barlow Condensed",Barlow,sans-serif;margin:0;line-height:1.05}
@@ -42,7 +43,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,label:focus-within
 #status{background:var(--card);border-radius:999px;padding:6px 12px;font-size:12px;box-shadow:0 2px 12px rgba(16,32,47,.18);max-width:66vw}
 </style>
 <header id="top">
-  <div id="brand"><h1>Ski Trail</h1><p>Kitzsteinhorn · Maiskogel</p><button id="ver" type="button" aria-label="Version. Tap to check for an update">v6</button></div>
+  <div id="brand"><h1>Ski Trail</h1><p>Kitzsteinhorn · Maiskogel</p><button id="ver" type="button" aria-label="Version. Tap to check for an update">v7</button></div>
   <div id="status" role="status">Loading terrain…</div>
 </header>
 
@@ -160,238 +161,8 @@ small{color:var(--mute);font-size:13px}
   <small style="width:100%">Sensor Logger zip (Location + Headphone Motion), a Location.csv, or a GPX file. Stays on your phone.</small>
 </div>
 
-<script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
-<script src="https://unpkg.com/clipper-lib@6.4.2/clipper.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script>
-{
-const $ = id => document.getElementById(id);
-const sheet = $('sheet');
-if (innerWidth < 760) { sheet.open = false; $('sumtxt').textContent = 'Tap for controls'; }
-$('general').append($('load'), $('trk'));
-const status = t => { $('status').textContent = t; };
-
-// ---------- area ----------
-const BBOX = [12.62, 47.165, 12.80, 47.295]; // w,s,e,n around Kaprun, Maiskogel, Kitzsteinhorn
-const VIEWS = {
-  all:  {center:[12.725,47.235], zoom:11.9, pitch:62, bearing:205},
-  kitz: {center:[12.690,47.200], zoom:13.4, pitch:68, bearing:190},
-  mais: {center:[12.745,47.262], zoom:14.0, pitch:66, bearing:160}
-};
-
-// ---------- sources ----------
-const DEM = {type:'raster-dem', tiles:['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
-  encoding:'terrarium', tileSize:256, maxzoom:15,
-  attribution:'Terrain: <a href="https://registry.opendata.aws/terrain-tiles/">Mapzen/AWS terrain tiles</a>'};
-const SAT = {type:'raster', tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
-  tileSize:256, maxzoom:19, attribution:'Imagery © Esri, Maxar, Earthstar Geographics'};
-
-// piste ribbon about 35 m wide on the ground, whatever the zoom
-const RIBBON = ['interpolate',['exponential',2],['zoom'],10,0.34,12,1.35,18,86];
-
-const style = {
-  version:8,
-  sources:{ terrain:DEM, shade:DEM, sat:SAT,
-    pistes:{type:'geojson', data:{type:'FeatureCollection',features:[]}, attribution:'Pistes © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · Status: Kitzsteinhorn / intermaps'},
-    slopes:{type:'geojson', data:{type:'FeatureCollection',features:[]}, tolerance:0},
-    track:{type:'geojson', data:{type:'FeatureCollection',features:[]}} },
-  layers:[
-    {id:'bg', type:'background', paint:{'background-color':'#f6f8fb'}},
-    {id:'sat', type:'raster', source:'sat', layout:{visibility:'none'}},
-    {id:'shade', type:'hillshade', source:'shade', paint:{
-      'hillshade-shadow-color':'#4d6385','hillshade-highlight-color':'#ffffff',
-      'hillshade-accent-color':'#7f93b3','hillshade-exaggeration':0.65}},
-    {id:'slopeFill', type:'fill', source:'slopes', filter:['==',['get','part'],'fill'],
-      paint:{'fill-color':['get','col'],'fill-opacity':0.16,'fill-antialias':false}},
-    {id:'slopeTap', type:'fill', source:'slopes', filter:['==',['get','part'],'tap'], paint:{'fill-color':'#000','fill-opacity':0}}, // unseen: tells which piste was tapped
-    {id:'slopeEdge', type:'line', source:'slopes', filter:['all',['==',['get','part'],'edge'],['!=',['get','route'],true]],
-      layout:{'line-join':'round','line-cap':'round'}, paint:{'line-color':['get','col'],'line-width':0.8,'line-opacity':0.85}},
-    {id:'slopeRoute', type:'line', source:'slopes', filter:['all',['==',['get','part'],'edge'],['==',['get','route'],true]],
-      paint:{'line-color':['get','col'],'line-width':0.9,'line-opacity':0.85,'line-dasharray':[4,3]}},
-    // the original lines, only shown if joining them into slopes fails
-    {id:'pisteArea', type:'fill', source:'pistes', layout:{visibility:'none'}, filter:['all',['==',['get','kind'],'piste'],['==',['geometry-type'],'Polygon']],
-      paint:{'fill-color':['get','col'],'fill-opacity':0.16}},
-    {id:'piste', type:'line', source:'pistes', filter:['all',['==',['get','kind'],'piste'],['!=',['geometry-type'],'Polygon']],
-      layout:{'line-join':'round','line-cap':'round',visibility:'none'},
-      paint:{'line-color':['get','col'],'line-opacity':0.2,'line-width':RIBBON}},
-    {id:'lift', type:'line', source:'pistes', filter:['==',['get','kind'],'lift'],
-      paint:{'line-color':'#3a3f45','line-width':['interpolate',['linear'],['zoom'],11,1.2,15,2.6]}},
-    {id:'trackCase', type:'line', source:'track', layout:{'line-join':'round','line-cap':'round'},
-      paint:{'line-color':'#ffffff','line-width':['interpolate',['linear'],['zoom'],11,4,16,10]}},
-    {id:'track', type:'line', source:'track', layout:{'line-join':'round','line-cap':'round'},
-      paint:{'line-color':'#888','line-width':['interpolate',['linear'],['zoom'],11,2.5,16,6]}}
-  ]
-};
-
-const map = new maplibregl.Map({
-  container:'map', style, ...VIEWS.all, maxPitch:80,
-  maxBounds:[[BBOX[0]-0.25,BBOX[1]-0.18],[BBOX[2]+0.25,BBOX[3]+0.18]],
-  attributionControl:{compact:true}
-});
-map.addControl(new maplibregl.NavigationControl({visualizePitch:true}),'top-right');
-map.addControl(new maplibregl.GeolocateControl({positionOptions:{enableHighAccuracy:true},trackUserLocation:true}),'top-right');
-map.addControl(new maplibregl.ScaleControl({unit:'metric'}),'bottom-right');
-
-// ---------- snow line (colour by elevation) ----------
-let snowOK = false;
-const snowRamp = sl => ['interpolate',['linear'],['elevation'],
-  0,'#6f8460', Math.max(1,sl-250),'#8a9a72', Math.max(2,sl-60),'#c9d2c4', Math.max(3,sl),'#f7f9fc', 5000,'#ffffff'];
-
-map.once('style.load', () => { // not 'load', which waits for every terrain tile
-  map.setTerrain({source:'terrain', exaggeration:1.25});
-  try { map.setSky({'sky-color':'#a9c8ec','horizon-color':'#e9f1fa','fog-color':'#ffffff',
-    'sky-horizon-blend':0.6,'horizon-fog-blend':0.5,'fog-ground-blend':0.15,'atmosphere-blend':0.6}); } catch(e){}
-  try {
-    map.addLayer({id:'snow', type:'color-relief', source:'shade', paint:{'color-relief-color':snowRamp(1000),'color-relief-opacity':1}}, 'shade');
-    snowOK = true;
-  } catch(e) { $('snowrow').hidden = true; }
-  status('Loading pistes…');
-  loadPistes(); loadStatus();
-});
-map.on('idle', () => { if ($('status').textContent === 'Loading terrain…') status('Ready'); });
-map.on('error', e => { if (e && e.sourceId === 'sat') status('Satellite tiles failed to load'); });
-
-$('snow').addEventListener('input', e => {
-  const v = +e.target.value; $('slv').textContent = v + ' m';
-  if (snowOK) map.setPaintProperty('snow','color-relief-color', snowRamp(v));
-});
-
-// ---------- look ----------
-function setLook(sat){
-  $('b-sat').setAttribute('aria-pressed', sat); $('b-winter').setAttribute('aria-pressed', !sat);
-  map.setLayoutProperty('sat','visibility', sat?'visible':'none');
-  if (snowOK) map.setLayoutProperty('snow','visibility', sat?'none':'visible');
-  map.setPaintProperty('shade','hillshade-exaggeration', sat?0.25:0.65);
-  $('snowrow').hidden = sat || !snowOK;
-}
-$('b-winter').onclick = () => setLook(false);
-$('b-sat').onclick = () => setLook(true);
-
-document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => map.flyTo({...VIEWS[b.dataset.v], duration:2200}));
-let merged = true;
-const show = (l,on) => map.setLayoutProperty(l,'visibility', on?'visible':'none');
-$('c-pistes').onchange = () => { const on = $('c-pistes').checked;
-  ['slopeFill','slopeTap','slopeEdge','slopeRoute'].forEach(l => show(l, on)); ['piste','pisteArea'].forEach(l => show(l, on && !merged)); };
-$('c-lifts').onchange = () => show('lift', $('c-lifts').checked);
-$('c-lstat').onchange = $('c-pstat').onchange = () => { paint(); if (!S || Date.now()-S.at > 60000) loadStatus(); };
-$('c-3d').onchange = e => {
-  if (e.target.checked){ map.setTerrain({source:'terrain', exaggeration:1.25}); map.easeTo({pitch:62}); }
-  else { map.setTerrain(null); map.easeTo({pitch:0}); }
-};
-
-// ---------- pistes from OpenStreetMap ----------
-// ---------- which map line is which lift or piste ----------
-// Numbers, names and difficulty as the resort lists them; live status comes from the same list.
-const OFFICIAL = {
-  '1':['Alpincenterpiste','easy'],'1a':['Magnetköpflpiste','easy'],'2':['Gletscherseepiste','difficult'],
-  '3a':['Schmiedingerpiste 1','difficult'],'3b':['Schmiedingerpiste 2','medium'],
-  '4a':['Gletscherpiste 1','medium'],'4b':['Gletscherpiste 2','medium'],'4c':['Gletscherpiste 3','medium'],
-  '5a':['Maurerpiste 1','difficult'],'5b':['Maurerpiste 2','difficult'],'6':['Easy Run','easy'],'7':['Schmiedingerschwung','easy'],
-  '8a':['Sonnenkarpiste 1','medium'],'8b':['Sonnenkarpiste 2','easy'],'9':['Nordkarpiste','medium'],
-  '10':['Rettenwandpiste 1','easy'],'10a':['Rettenwandpiste 2','medium'],'11':['Langwiedpiste','medium'],
-  '12':['Kristallpiste','medium'],'13':['Krefelderpiste','easy'],'14':['Black Mamba','difficult'],'15':['Schneehasenpiste','easy'],
-  '30':['Schermer Steilhang','difficult'],'31':['Familienabfahrt','easy'],'32':['Sauloch - Trainingspiste','medium'],
-  '33':['Schaufelberg Abfahrt','easy'],'34':['Übungspiste Maisi','easy'],'40':['Lechnerbergpiste','easy'],
-  'X1':['Ice Age','route'],'X2':['West Side Story','route'],'X3':['Left Wing','route'],'X4':['Jump Run','route'],'X5':['Pipe Line','route']
-};
-const LIFTS = [ // id in the live list, name, how OpenStreetMap writes it
-  ['97488','Gletscherjet 1',/^gletscherjet (i|1)$/i],['97434','Gletscherjet 2',/^gletscherjet (ii|2)$/i],
-  ['97486','Gletscherjet 3',/^gletscherjet (iii|3)$/i],['97487','Gletscherjet 4',/^gletscherjet (iv|4)$/i],
-  ['97432','Panoramabahn',/^panoramabahn/i],['97499','3K K-onnection',/^3k/i],['97433','Langwiedbahn',/^langwiedbahn/i],
-  ['97621','Gipfelbahn',/^gipfelbahn$/i],['97439','Kristallbahn',/^kristallbahn/i],['97491','Schmiedingerbahn',/^schmiedingerbahn/i],
-  ['97436','Sonnenkarbahn 1',/^sonnenkarbahn (i|1)$/i],['97437','Sonnenkarbahn 2',/^sonnenkarbahn (ii|2)$/i],
-  ['97435','Gletschershuttle',/^gletscher ?shuttle/i],['97440','Magnetköpfllift',/^magnetk/i],
-  ['97442','Kitzlift 1',/^kitzlift (i|1)$/i],['97443','Kitzlift 2',/^kitzlift (ii|2)$/i],['97444','Maurerlift',/^maurerlift/i],
-  ['97441','Schneehasenlift',/^schneehasen/i],['97496','MK Maiskogelbahn',/maiskogelbahn/i],['97446','Almbahn',/^almbahn/i],
-  ['97445','Maisilifte',/^maisilift/i],['97447','Lechnerberglifte',/^lechnerberg(lift)? ?1/i],['97503','Lechnerberglift 2',/^lechnerberg(lift)? ?2/i]
-];
-const COL = {easy:'#1f63e0', medium:'#e3262b', difficult:'#111111', route:'#f28c00'};
-const CLASS = {novice:'easy', easy:'easy', intermediate:'medium', advanced:'difficult', expert:'difficult', freeride:'route', extreme:'route'};
-const plain = s => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g,'');
-const NUM = s => { const m = /^\s*(x\d|\d{1,2}[a-c]?)(?![a-z0-9])/i.exec(s||''); if (!m) return null; const k = /^x/i.test(m[1]) ? m[1].toUpperCase() : m[1].toLowerCase(); return OFFICIAL[k] ? k : null; };
-
-function ownKeys(p){
-  const refs = String(p.ref||'').split(/[,;]/).map(NUM).filter(Boolean);
-  if (refs.length > 1) return [...new Set(refs)];           // a stretch shared by two pistes
-  const n = p.name||'', byName = NUM(n) || Object.keys(OFFICIAL).find(k => plain(OFFICIAL[k][0]) === plain(n)) || null;
-  if (byName && refs[0] && byName !== refs[0]){             // the map contradicts itself: trust the one whose difficulty fits
-    const fits = k => OFFICIAL[k][1] === CLASS[p.diff];
-    return [fits(refs[0]) && !fits(byName) ? refs[0] : byName];
-  }
-  return byName ? [byName] : refs;
-}
-
-// gives every piste line a key (p.k) and every real lift its id (p.lid)
-//   "11"  a numbered piste     "11+13"  a shared stretch     "~11+13"  an unnumbered run next to these     "?"  nothing known
-function identify(geo){
-  const KX = 111320*Math.cos(47.23*Math.PI/180), KY = 110574, out = [], open = [], lech = [];
-  const M = c => [c[0]*KX, c[1]*KY];
-  const linesOf = g => (g.type==='LineString' ? [g.coordinates] : g.type==='MultiLineString' ? g.coordinates : []).map(l => l.map(M));
-  const seg = (p,a,b) => { const x=b[0]-a[0], y=b[1]-a[1], l=x*x+y*y, t=l ? Math.max(0,Math.min(1,((p[0]-a[0])*x+(p[1]-a[1])*y)/l)) : 0; return Math.hypot(p[0]-a[0]-t*x, p[1]-a[1]-t*y); };
-  const toLine = (p,l) => { let d=1/0; for (let i=1;i<l.length;i++) d = Math.min(d, seg(p,l[i-1],l[i])); return d; };
-  const known = [];
-  for (const f of geo.features){
-    const p = {...f.properties}, g = f.geometry;
-    if (p.kind === 'lift'){
-      if (/station|goods|zip_line|pylon/.test(p.type) || /seilbahn (ederalm|heidnische)/i.test(p.name)) continue; // not for skiers
-      const hit = LIFTS.find(l => l[2].test(p.name)); p.lid = hit ? hit[0] : '';
-      if (hit && /^Lechner/.test(hit[1])) lech.push(...linesOf(g));
-    } else {
-      const own = ownKeys(p);
-      p.k = own.join('+'); p.cls = CLASS[p.diff]||'';
-      if (own.length === 1){ p.cls = OFFICIAL[own[0]][1]; p.col = COL[p.cls]; }
-      p.route = p.col === COL.route; if (p.route) p.cls = 'route';
-    }
-    const o = {type:'Feature', properties:p, geometry:g}; out.push(o);
-    if (p.kind === 'piste' && !/Polygon/.test(g.type)) (p.k ? known : open).push({p, ls:linesOf(g), keys:p.k ? p.k.split('+') : []});
-  }
-  // Lechnerberg has a single piste, which the map leaves unnumbered
-  for (const o of open.slice()) if (o.p.cls !== 'route' && lech.some(l => o.ls.some(m => m.some(q => toLine(q,l) < 200)))){
-    o.keys = ['40']; o.p.k = '40'; open.splice(open.indexOf(o),1); known.push(o); }
-  // unnumbered connecting runs: note which pistes they touch
-  for (let round=0; round<3; round++){
-    const found = [];
-    for (const o of open){
-      if (o.p.cls === 'route' || o.keys.length) continue;
-      const cont = new Set(), near = new Set();
-      for (const n of known){
-        if (n.p.cls === 'route') continue;
-        for (const a of o.ls) for (const b of n.ls){
-          const ends = [a[0],a.at(-1)], bends = [b[0],b.at(-1)];
-          if (n.p.cls === o.p.cls && ends.some(e => bends.some(q => Math.hypot(e[0]-q[0],e[1]-q[1]) < 8))) n.keys.forEach(k=>cont.add(k));
-          if (ends.some(e => toLine(e,b) < 35) || bends.some(e => toLine(e,a) < 35)) n.keys.forEach(k=>near.add(k));
-        }
-      }
-      const s = cont.size ? cont : near;
-      if (s.size) found.push([o,[...s]]);
-    }
-    for (const [o,keys] of found){ o.keys = keys; o.p.k = '~' + keys.sort((a,b)=>a.localeCompare(b,'en',{numeric:true})).join('+'); known.push(o); }
-  }
-  for (const o of open) if (!o.p.k) o.p.k = '?' + (o.p.name||'');
-  return {type:'FeatureCollection', features:out};
-}
-
-const DIFF = {novice:'#1f63e0', easy:'#1f63e0', intermediate:'#e3262b', advanced:'#111111', expert:'#111111', freeride:'#f28c00', extreme:'#f28c00'};
-const CACHE = 'kaprun-pistes-v3', OLD = ['kaprun-pistes-v2','kaprun-pistes-v1'];
-const Q = `[out:json][timeout:40];(way["piste:type"="downhill"](${BBOX[1]},${BBOX[0]},${BBOX[3]},${BBOX[2]});relation["piste:type"="downhill"](${BBOX[1]},${BBOX[0]},${BBOX[3]},${BBOX[2]});way["aerialway"](${BBOX[1]},${BBOX[0]},${BBOX[3]},${BBOX[2]});way["railway"="funicular"]["name"~"^Gletscher"](${BBOX[1]},${BBOX[0]},${BBOX[3]},${BBOX[2]}););out geom;`;
-const MIRRORS = ['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
-
-// joins the pieces of an area's edge into closed rings
-function joinRings(parts){
-  const same = (a,b) => a[0]===b[0] && a[1]===b[1], rings = []; parts = parts.map(p=>p.slice());
-  while (parts.length){
-    const r = parts.shift();
-    while (!same(r[0], r.at(-1))){
-      const i = parts.findIndex(p => same(p[0],r.at(-1)) || same(p.at(-1),r.at(-1)));
-      if (i<0) break;
-      const p = parts.splice(i,1)[0]; if (!same(p[0],r.at(-1))) p.reverse();
-      r.push(...p.slice(1));
-    }
-    if (r.length>3 && same(r[0], r.at(-1))) rings.push(r);
-  }
-  return rings;
-}
-
+<!-- runs in the background, so working out the slopes can never freeze the page -->
+<script type="text/plain" id="slope-worker">
 // ---------- merge separate piste lines and areas into whole slopes ----------
 // OpenStreetMap stores a slope as many centre lines plus some areas. Here every line becomes a
 // band, everything that touches or runs side by side is joined, and only the outer edge is kept.
@@ -399,6 +170,7 @@ const HALF = 17.5;       // half the width of a band, metres
 const GAP = 16;          // gaps up to twice this between neighbouring runs are filled
 const MIN_HOLE = 6000;   // enclosed patches smaller than this (m2) are filled
 const EASE = {'#1f63e0':0, '#e3262b':1, '#111111':2, '#6b7682':3, '#f28c00':4}; // order at crossings
+const GREY = '#8f99a5';
 function mergePistes(geo){
   const C = ClipperLib, CT = C.ClipType, PT = C.PolyType, NZ = C.PolyFillType.pftNonZero;
   const LAT0 = 47.23, S = 100, KY = 110574*S, KX = 111320*Math.cos(LAT0*Math.PI/180)*S;
@@ -413,8 +185,8 @@ function mergePistes(geo){
   const union = a => run(CT.ctUnion, a);
   const minus = (a,b) => b.length ? run(CT.ctDifference, a, b) : a;
   const both = (a,b) => a.length && b.length ? run(CT.ctIntersection, a, b) : [];
-  const grow = (paths, m, end) => { if (!paths.length) return [];
-    const o = new C.ClipperOffset(2, 0.3*S), out = new C.Paths();
+  const grow = (paths, m, end, fine=0.3) => { if (!paths.length) return [];
+    const o = new C.ClipperOffset(2, fine*S), out = new C.Paths();
     o.AddPaths(paths, C.JoinType.jtRound, end ?? C.EndType.etClosedPolygon); o.Execute(out, m*S); return out; };
   const openMinus = (lines, clip) => { if (!clip.length || !lines.length) return lines;
     const c = new C.Clipper(), t = new C.PolyTree();
@@ -476,25 +248,10 @@ function mergePistes(geo){
   let used = [];  // close pinholes, without letting colours overlap
   for (const col of cols){ region[col] = minus(both(grow(grow(region[col]||[], 1.5), -1.5), whole), used); used = union([...used, ...region[col]]); }
 
-  // divide each colour among its pistes: every spot goes to the nearest line, so each can show its own status
-  const divide = (r, col) => {
-    const part = {}; let left = r;
-    const take = (k, paths) => { const got = both(left, paths); if (!got.length) return; part[k] = [...(part[k]||[]), ...got]; left = minus(left, got); };
-    const own = Object.entries(sites[col]||{}), other = Object.entries(sites).filter(([c]) => c !== col).flatMap(([,m]) => Object.entries(m));
-    for (const m of [9, HALF, 35, 65, 120, 200]){
-      if (!left.length) break;
-      for (const [k, ls] of own) take(k, grow(ls, m, C.EndType.etOpenRound));
-      if (m === HALF) for (const a of areas) if (a.col === col && a.k) take(a.k, a.paths);
-    }
-    for (const m of [HALF, 60, 200]) for (const [k, ls] of other) if (left.length) take(k, grow(ls, m, C.EndType.etOpenRound));
-    if (left.length) part['?'] = [...(part['?']||[]), ...left];
-    return part;
-  };
-
   // fills, and the outer edge only: drop every bit of outline that lies between two colours
-  const inner = grow(whole, -0.6), feats = [], parts = [];
+  const inner = grow(whole, -0.6), feats = [];
   const shape = paths => {
-    const c = new C.Clipper(C.Clipper.ioStrictlySimple), t = new C.PolyTree(), ring = p => { const o = p.map(L); o.push(o[0]); return o; };
+    const c = new C.Clipper(), t = new C.PolyTree(), ring = p => { const o = p.map(L); o.push(o[0]); return o; };
     c.AddPaths(paths, PT.ptSubject, true); c.Execute(CT.ctUnion, t, NZ, NZ);
     const polys = C.JS.PolyTreeToExPolygons(t).filter(e => area(e.outer) > 1).map(e => [ring(e.outer), ...e.holes.filter(h=>area(h)>25).map(ring)]);
     return polys.length ? {type:'MultiPolygon', coordinates:polys} : null;
@@ -503,30 +260,321 @@ function mergePistes(geo){
     const r = (region[col]||[]); if (!r.length) continue;
     const edge = openMinus(r.map(p => [...p, p[0]]), inner).filter(p => len(p) > 4);
     feats.push({type:'Feature', properties:{col, route: col === '#f28c00', part:'edge'}, geometry:{type:'MultiLineString', coordinates:edge.map(p=>p.map(L))}});
-    for (const [k, paths] of Object.entries(divide(r, col))){
-      parts.push({k, col, paths});
-      const g = shape(paths); if (g) feats.push({type:'Feature', properties:{col, k, part:'tap'}, geometry:g});
-    }
   }
+
+  // Splits one colour into closed and open: every spot follows the nearest run. Only these two groups
+  // matter for the drawing, so the cost stays small however many pistes there are.
+  const split = (col, isShut) => {
+    const r = region[col]||[], mine = Object.entries(sites[col]||{}), A = [[],[]], mapped = [[],[]];
+    for (const [k, ls] of mine) A[isShut(k)?0:1].push(...ls);
+    for (const a of areas) if (a.col === col && a.k) mapped[isShut(a.k)?0:1].push(...a.paths);
+    const has = i => A[i].length || mapped[i].length;
+    if (!has(0)) return [[], r];
+    if (!has(1)) return [r, []];
+    const got = [[],[]]; let left = r;
+    const take = (i, paths) => { const g = both(left, paths); if (g.length){ got[i].push(...g); left = minus(left, g); } };
+    for (const m of [6, 12, HALF, 28, 45, 75, 130, 220]){
+      if (!left.length) break;
+      for (const i of [1,0]) take(i, grow(A[i], m, C.EndType.etOpenRound, 1.5));
+      if (m === HALF) for (const i of [1,0]) take(i, mapped[i]);
+    }
+    return [got[0], [...got[1], ...left]];
+  };
   // the visible fills: everything closed as one grey shape, everything else per colour, so no seams show
   const fills = isShut => {
-    const out = [], tidy = a => a.length ? both(grow(grow(union(a), 1.5), -1.5), whole) : []; let done = [];
+    const out = [], tidy = a => a.length ? both(grow(grow(union(a), 1.5), -1.5), whole) : [], shut = [], open = {}; let done = [];
+    for (const col of cols){ const [a, b] = split(col, isShut); shut.push(...a); open[col] = b; }
     const put = (paths, props) => { const r = minus(paths, done); done = union([...done, ...r]); const g = r.length && shape(r); if (g) out.push({type:'Feature', properties:{...props, part:'fill'}, geometry:g}); };
-    put(tidy(parts.filter(p => isShut(p.k)).flatMap(p => p.paths)), {col:GREY, shut:true});
-    for (const col of cols) put(tidy(parts.filter(p => p.col===col && !isShut(p.k)).flatMap(p => p.paths)), {col});
+    put(tidy(shut), {col:GREY, shut:true});
+    for (const col of cols) put(tidy(open[col]), {col});
     return out;
   };
-  return {feats, fills, keys:[...new Set(parts.map(p => p.k))]};
+  return {feats, fills};
 }
 
-let slopes = null, drawn = null; // the joined slopes, and which closed set is on the map now
+
+let joined = null;
+onmessage = e => {
+  const {geo, shut, id} = e.data, set = new Set(shut);
+  if (geo) joined = mergePistes(geo);
+  postMessage({id, features:[...joined.feats, ...joined.fills(k => set.has(k))]});
+};
+</script>
+
+<script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const sheet = $('sheet');
+if (innerWidth < 760) { sheet.open = false; $('sumtxt').textContent = 'Tap for controls'; }
+$('general').append($('load'), $('trk'));
+const status = t => { $('status').textContent = t; };
+
+// ---------- area ----------
+const BBOX = [12.62, 47.165, 12.80, 47.295]; // w,s,e,n around Kaprun, Maiskogel, Kitzsteinhorn
+const VIEWS = {
+  all:  {center:[12.725,47.235], zoom:11.9, pitch:62, bearing:205},
+  kitz: {center:[12.690,47.200], zoom:13.4, pitch:68, bearing:190},
+  mais: {center:[12.745,47.262], zoom:14.0, pitch:66, bearing:160}
+};
+
+// ---------- sources ----------
+const DEM = {type:'raster-dem', tiles:['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+  encoding:'terrarium', tileSize:256, maxzoom:15,
+  attribution:'Terrain: <a href="https://registry.opendata.aws/terrain-tiles/">Mapzen/AWS terrain tiles</a>'};
+const SAT = {type:'raster', tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+  tileSize:256, maxzoom:19, attribution:'Imagery © Esri, Maxar, Earthstar Geographics'};
+
+// piste ribbon about 35 m wide on the ground, whatever the zoom
+const RIBBON = ['interpolate',['exponential',2],['zoom'],10,0.34,12,1.35,18,86];
+
+const style = {
+  version:8,
+  sources:{ terrain:DEM, shade:DEM, sat:SAT,
+    pistes:{type:'geojson', data:{type:'FeatureCollection',features:[]}, attribution:'Pistes © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · Status: Kitzsteinhorn / intermaps'},
+    slopes:{type:'geojson', data:{type:'FeatureCollection',features:[]}, tolerance:0},
+    track:{type:'geojson', data:{type:'FeatureCollection',features:[]}} },
+  layers:[
+    {id:'bg', type:'background', paint:{'background-color':'#f6f8fb'}},
+    {id:'sat', type:'raster', source:'sat', layout:{visibility:'none'}},
+    {id:'shade', type:'hillshade', source:'shade', paint:{
+      'hillshade-shadow-color':'#4d6385','hillshade-highlight-color':'#ffffff',
+      'hillshade-accent-color':'#7f93b3','hillshade-exaggeration':0.65}},
+    {id:'slopeFill', type:'fill', source:'slopes', filter:['==',['get','part'],'fill'],
+      paint:{'fill-color':['get','col'],'fill-opacity':0.16,'fill-antialias':false}},
+    {id:'slopeEdge', type:'line', source:'slopes', filter:['all',['==',['get','part'],'edge'],['!=',['get','route'],true]],
+      layout:{'line-join':'round','line-cap':'round'}, paint:{'line-color':['get','col'],'line-width':0.8,'line-opacity':0.85}},
+    {id:'slopeRoute', type:'line', source:'slopes', filter:['all',['==',['get','part'],'edge'],['==',['get','route'],true]],
+      paint:{'line-color':['get','col'],'line-width':0.9,'line-opacity':0.85,'line-dasharray':[4,3]}},
+    // the original lines, only shown if joining them into slopes fails
+    {id:'pisteArea', type:'fill', source:'pistes', layout:{visibility:'none'}, filter:['all',['==',['get','kind'],'piste'],['==',['geometry-type'],'Polygon']],
+      paint:{'fill-color':['get','col'],'fill-opacity':0.16}},
+    {id:'piste', type:'line', source:'pistes', filter:['all',['==',['get','kind'],'piste'],['!=',['geometry-type'],'Polygon']],
+      layout:{'line-join':'round','line-cap':'round',visibility:'none'},
+      paint:{'line-color':['get','col'],'line-opacity':0.2,'line-width':RIBBON}},
+    {id:'lift', type:'line', source:'pistes', filter:['==',['get','kind'],'lift'],
+      paint:{'line-color':'#3a3f45','line-width':['interpolate',['linear'],['zoom'],11,1.2,15,2.6]}},
+    {id:'trackCase', type:'line', source:'track', layout:{'line-join':'round','line-cap':'round'},
+      paint:{'line-color':'#ffffff','line-width':['interpolate',['linear'],['zoom'],11,4,16,10]}},
+    {id:'track', type:'line', source:'track', layout:{'line-join':'round','line-cap':'round'},
+      paint:{'line-color':'#888','line-width':['interpolate',['linear'],['zoom'],11,2.5,16,6]}}
+  ]
+};
+
+const map = new maplibregl.Map({
+  container:'map', style, ...VIEWS.all, maxPitch:80,
+  maxBounds:[[BBOX[0]-0.25,BBOX[1]-0.18],[BBOX[2]+0.25,BBOX[3]+0.18]],
+  attributionControl:{compact:true}
+});
+map.addControl(new maplibregl.NavigationControl({visualizePitch:true}),'top-right');
+map.addControl(new maplibregl.GeolocateControl({positionOptions:{enableHighAccuracy:true},trackUserLocation:true}),'top-right');
+map.addControl(new maplibregl.ScaleControl({unit:'metric'}),'bottom-right');
+
+// ---------- snow line (colour by elevation) ----------
+let snowOK = false;
+const snowRamp = sl => ['interpolate',['linear'],['elevation'],
+  0,'#6f8460', Math.max(1,sl-250),'#8a9a72', Math.max(2,sl-60),'#c9d2c4', Math.max(3,sl),'#f7f9fc', 5000,'#ffffff'];
+
+map.once('load', () => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show')); // credits start folded behind the i button
+map.once('style.load', () => { // not 'load', which waits for every terrain tile
+  map.setTerrain({source:'terrain', exaggeration:1.25});
+  try { map.setSky({'sky-color':'#a9c8ec','horizon-color':'#e9f1fa','fog-color':'#ffffff',
+    'sky-horizon-blend':0.6,'horizon-fog-blend':0.5,'fog-ground-blend':0.15,'atmosphere-blend':0.6}); } catch(e){}
+  try {
+    map.addLayer({id:'snow', type:'color-relief', source:'shade', paint:{'color-relief-color':snowRamp(1000),'color-relief-opacity':1}}, 'shade');
+    snowOK = true;
+  } catch(e) { $('snowrow').hidden = true; }
+  status('Loading pistes…');
+  loadStatus(); loadPistes();
+});
+map.on('idle', () => { if ($('status').textContent === 'Loading terrain…') status('Ready'); });
+map.on('error', e => { if (e && e.sourceId === 'sat') status('Satellite tiles failed to load'); });
+
+$('snow').addEventListener('input', e => {
+  const v = +e.target.value; $('slv').textContent = v + ' m';
+  if (snowOK) map.setPaintProperty('snow','color-relief-color', snowRamp(v));
+});
+
+// ---------- look ----------
+function setLook(sat){
+  $('b-sat').setAttribute('aria-pressed', sat); $('b-winter').setAttribute('aria-pressed', !sat);
+  map.setLayoutProperty('sat','visibility', sat?'visible':'none');
+  if (snowOK) map.setLayoutProperty('snow','visibility', sat?'none':'visible');
+  map.setPaintProperty('shade','hillshade-exaggeration', sat?0.25:0.65);
+  $('snowrow').hidden = sat || !snowOK;
+}
+$('b-winter').onclick = () => setLook(false);
+$('b-sat').onclick = () => setLook(true);
+
+document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => map.flyTo({...VIEWS[b.dataset.v], duration:2200}));
+let merged = true;
+const show = (l,on) => map.setLayoutProperty(l,'visibility', on?'visible':'none');
+$('c-pistes').onchange = () => { const on = $('c-pistes').checked;
+  ['slopeFill','slopeEdge','slopeRoute'].forEach(l => show(l, on)); ['piste','pisteArea'].forEach(l => show(l, on && !merged)); };
+$('c-lifts').onchange = () => show('lift', $('c-lifts').checked);
+$('c-lstat').onchange = $('c-pstat').onchange = () => { paint(); if (!S || Date.now()-S.at > 60000) loadStatus(); };
+$('c-3d').onchange = e => {
+  if (e.target.checked){ map.setTerrain({source:'terrain', exaggeration:1.25}); map.easeTo({pitch:62}); }
+  else { map.setTerrain(null); map.easeTo({pitch:0}); }
+};
+
+// ---------- pistes from OpenStreetMap ----------
+// ---------- which map line is which lift or piste ----------
+// Numbers, names and difficulty as the resort lists them; live status comes from the same list.
+const OFFICIAL = {
+  '1':['Alpincenterpiste','easy'],'1a':['Magnetköpflpiste','easy'],'2':['Gletscherseepiste','difficult'],
+  '3a':['Schmiedingerpiste 1','difficult'],'3b':['Schmiedingerpiste 2','medium'],
+  '4a':['Gletscherpiste 1','medium'],'4b':['Gletscherpiste 2','medium'],'4c':['Gletscherpiste 3','medium'],
+  '5a':['Maurerpiste 1','difficult'],'5b':['Maurerpiste 2','difficult'],'6':['Easy Run','easy'],'7':['Schmiedingerschwung','easy'],
+  '8a':['Sonnenkarpiste 1','medium'],'8b':['Sonnenkarpiste 2','easy'],'9':['Nordkarpiste','medium'],
+  '10':['Rettenwandpiste 1','easy'],'10a':['Rettenwandpiste 2','medium'],'11':['Langwiedpiste','medium'],
+  '12':['Kristallpiste','medium'],'13':['Krefelderpiste','easy'],'14':['Black Mamba','difficult'],'15':['Schneehasenpiste','easy'],
+  '30':['Schermer Steilhang','difficult'],'31':['Familienabfahrt','easy'],'32':['Sauloch - Trainingspiste','medium'],
+  '33':['Schaufelberg Abfahrt','easy'],'34':['Übungspiste Maisi','easy'],'40':['Lechnerbergpiste','easy'],
+  'X1':['Ice Age','route'],'X2':['West Side Story','route'],'X3':['Left Wing','route'],'X4':['Jump Run','route'],'X5':['Pipe Line','route']
+};
+const LIFTS = [ // id in the live list, name, how OpenStreetMap writes it
+  ['97488','Gletscherjet 1',/^gletscherjet (i|1)$/i],['97434','Gletscherjet 2',/^gletscherjet (ii|2)$/i],
+  ['97486','Gletscherjet 3',/^gletscherjet (iii|3)$/i],['97487','Gletscherjet 4',/^gletscherjet (iv|4)$/i],
+  ['97432','Panoramabahn',/^panoramabahn/i],['97499','3K K-onnection',/^3k/i],['97433','Langwiedbahn',/^langwiedbahn/i],
+  ['97621','Gipfelbahn',/^gipfelbahn$/i],['97439','Kristallbahn',/^kristallbahn/i],['97491','Schmiedingerbahn',/^schmiedingerbahn/i],
+  ['97436','Sonnenkarbahn 1',/^sonnenkarbahn (i|1)$/i],['97437','Sonnenkarbahn 2',/^sonnenkarbahn (ii|2)$/i],
+  ['97435','Gletschershuttle',/^gletscher ?shuttle/i],['97440','Magnetköpfllift',/^magnetk/i],
+  ['97442','Kitzlift 1',/^kitzlift (i|1)$/i],['97443','Kitzlift 2',/^kitzlift (ii|2)$/i],['97444','Maurerlift',/^maurerlift/i],
+  ['97441','Schneehasenlift',/^schneehasen/i],['97496','MK Maiskogelbahn',/maiskogelbahn/i],['97446','Almbahn',/^almbahn/i],
+  ['97445','Maisilifte',/^maisilift/i],['97447','Lechnerberglifte',/^lechnerberg(lift)? ?1/i],['97503','Lechnerberglift 2',/^lechnerberg(lift)? ?2/i]
+];
+const COL = {easy:'#1f63e0', medium:'#e3262b', difficult:'#111111', route:'#f28c00'};
+const CLASS = {novice:'easy', easy:'easy', intermediate:'medium', advanced:'difficult', expert:'difficult', freeride:'route', extreme:'route'};
+const plain = s => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g,'');
+const NUM = s => { const m = /^\s*(x\d|\d{1,2}[a-c]?)(?![a-z0-9])/i.exec(s||''); if (!m) return null; const k = /^x/i.test(m[1]) ? m[1].toUpperCase() : m[1].toLowerCase(); return OFFICIAL[k] ? k : null; };
+
+function ownKeys(p){
+  const refs = String(p.ref||'').split(/[,;]/).map(NUM).filter(Boolean);
+  if (refs.length > 1) return [...new Set(refs)];           // a stretch shared by two pistes
+  const n = p.name||'', byName = NUM(n) || Object.keys(OFFICIAL).find(k => plain(OFFICIAL[k][0]) === plain(n)) || null;
+  if (byName && refs[0] && byName !== refs[0]){             // the map contradicts itself: trust the one whose difficulty fits
+    const fits = k => OFFICIAL[k][1] === CLASS[p.diff];
+    return [fits(refs[0]) && !fits(byName) ? refs[0] : byName];
+  }
+  return byName ? [byName] : refs;
+}
+
+// gives every piste line a key (p.k) and every real lift its id (p.lid)
+//   "11"  a numbered piste     "11+13"  a shared stretch     "~11+13"  an unnumbered run next to these     "?"  nothing known
+function identify(geo){
+  const KX = 111320*Math.cos(47.23*Math.PI/180), KY = 110574, out = [], open = [], lech = [];
+  const M = c => [c[0]*KX, c[1]*KY];
+  const linesOf = g => (g.type==='LineString' ? [g.coordinates] : g.type==='MultiLineString' ? g.coordinates : []).map(l => l.map(M));
+  const seg = (p,a,b) => { const x=b[0]-a[0], y=b[1]-a[1], l=x*x+y*y, t=l ? Math.max(0,Math.min(1,((p[0]-a[0])*x+(p[1]-a[1])*y)/l)) : 0; return Math.hypot(p[0]-a[0]-t*x, p[1]-a[1]-t*y); };
+  const toLine = (p,l) => { let d=1/0; for (let i=1;i<l.length;i++) d = Math.min(d, seg(p,l[i-1],l[i])); return d; };
+  const known = [], box = ls => { const b=[1/0,1/0,-1/0,-1/0]; for (const l of ls) for (const q of l){ b[0]=Math.min(b[0],q[0]); b[1]=Math.min(b[1],q[1]); b[2]=Math.max(b[2],q[0]); b[3]=Math.max(b[3],q[1]); } return b; };
+  const apart = (a,b) => a[0]-b[2]>40 || b[0]-a[2]>40 || a[1]-b[3]>40 || b[1]-a[3]>40;
+  for (const f of geo.features){
+    const p = {...f.properties}, g = f.geometry;
+    if (p.kind === 'lift'){
+      if (/station|goods|zip_line|pylon/.test(p.type) || /seilbahn (ederalm|heidnische)/i.test(p.name)) continue; // not for skiers
+      const hit = LIFTS.find(l => l[2].test(p.name)); p.lid = hit ? hit[0] : '';
+      if (hit && /^Lechner/.test(hit[1])) lech.push(...linesOf(g));
+    } else {
+      const own = ownKeys(p);
+      p.k = own.join('+'); p.cls = CLASS[p.diff]||'';
+      if (own.length === 1){ p.cls = OFFICIAL[own[0]][1]; p.col = COL[p.cls]; }
+      p.route = p.col === COL.route; if (p.route) p.cls = 'route';
+    }
+    const o = {type:'Feature', properties:p, geometry:g}; out.push(o);
+    if (p.kind === 'piste' && !/Polygon/.test(g.type)) { const ls = linesOf(g); (p.k ? known : open).push({p, ls, box:box(ls), keys:p.k ? p.k.split('+') : []}); }
+  }
+  // Lechnerberg has a single piste, which the map leaves unnumbered
+  for (const o of open.slice()) if (o.p.cls !== 'route' && lech.some(l => o.ls.some(m => m.some(q => toLine(q,l) < 200)))){
+    o.keys = ['40']; o.p.k = '40'; open.splice(open.indexOf(o),1); known.push(o); }
+  // unnumbered connecting runs: note which pistes they touch
+  for (let round=0; round<3; round++){
+    const found = [];
+    for (const o of open){
+      if (o.p.cls === 'route' || o.keys.length) continue;
+      const cont = new Set(), near = new Set();
+      for (const n of known){
+        if (n.p.cls === 'route' || apart(o.box, n.box)) continue;
+        for (const a of o.ls) for (const b of n.ls){
+          const ends = [a[0],a.at(-1)], bends = [b[0],b.at(-1)];
+          if (n.p.cls === o.p.cls && ends.some(e => bends.some(q => Math.hypot(e[0]-q[0],e[1]-q[1]) < 8))) n.keys.forEach(k=>cont.add(k));
+          if (ends.some(e => toLine(e,b) < 35) || bends.some(e => toLine(e,a) < 35)) n.keys.forEach(k=>near.add(k));
+        }
+      }
+      const s = cont.size ? cont : near;
+      if (s.size) found.push([o,[...s]]);
+    }
+    for (const [o,keys] of found){ o.keys = keys; o.p.k = '~' + keys.sort((a,b)=>a.localeCompare(b,'en',{numeric:true})).join('+'); known.push(o); }
+  }
+  for (const o of open) if (!o.p.k) o.p.k = '?' + (o.p.name||'');
+  return {type:'FeatureCollection', features:out};
+}
+
+const DIFF = {novice:'#1f63e0', easy:'#1f63e0', intermediate:'#e3262b', advanced:'#111111', expert:'#111111', freeride:'#f28c00', extreme:'#f28c00'};
+const CACHE = 'kaprun-pistes-v3', OLD = ['kaprun-pistes-v2','kaprun-pistes-v1'];
+const Q = `[out:json][timeout:40];(way["piste:type"="downhill"](${BBOX[1]},${BBOX[0]},${BBOX[3]},${BBOX[2]});relation["piste:type"="downhill"](${BBOX[1]},${BBOX[0]},${BBOX[3]},${BBOX[2]});way["aerialway"](${BBOX[1]},${BBOX[0]},${BBOX[3]},${BBOX[2]});way["railway"="funicular"]["name"~"^Gletscher"](${BBOX[1]},${BBOX[0]},${BBOX[3]},${BBOX[2]}););out geom;`;
+const MIRRORS = ['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+
+// joins the pieces of an area's edge into closed rings
+function joinRings(parts){
+  const same = (a,b) => a[0]===b[0] && a[1]===b[1], rings = []; parts = parts.map(p=>p.slice());
+  while (parts.length){
+    const r = parts.shift();
+    while (!same(r[0], r.at(-1))){
+      const i = parts.findIndex(p => same(p[0],r.at(-1)) || same(p.at(-1),r.at(-1)));
+      if (i<0) break;
+      const p = parts.splice(i,1)[0]; if (!same(p[0],r.at(-1))) p.reverse();
+      r.push(...p.slice(1));
+    }
+    if (r.length>3 && same(r[0], r.at(-1))) rings.push(r);
+  }
+  return rings;
+}
+
+const SHAPES = 'skitrail-slopes-v1';   // the last drawing, so the next start shows pistes at once
+let GEO = null, worker = null, job = 0, sent = null, watchdog = 0;
+const setSlopes = features => map.getSource('slopes').setData({type:'FeatureCollection', features});
+function plainLines(why){ // the simple drawing, if joining the slopes fails or takes too long
+  console.warn('slopes not joined:', why);
+  clearTimeout(watchdog); worker?.terminate(); worker = null; merged = false; pistesIn = true; setSlopes([]);
+  $('c-pistes').onchange(); paint(); rest();
+}
+let lib = null;  // fetched by the page, so the saved copy is used when there is no signal
+const clipperLib = () => lib ??= (async () => {
+  for (const u of ['https://unpkg.com/clipper-lib@6.4.2/clipper.js','https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js'])
+    try { const r = await fetch(u); if (r.ok) return await r.text(); } catch(e){}
+  lib = null; throw new Error('no polygon library');
+})();
+let gen = 0, latest = [];
+async function join(shut, geo){ // geo only when the pistes themselves changed
+  latest = shut;
+  if (geo){
+    const g = ++gen; worker?.terminate(); worker = null; merged = true; let w;
+    try { w = new Worker(URL.createObjectURL(new Blob([await clipperLib(), '\n', $('slope-worker').textContent], {type:'text/javascript'}))); }
+    catch(e){ if (g === gen) plainLines(e); return; }
+    if (g !== gen) return w.terminate();
+    worker = w;
+    w.onerror = e => { if (g === gen) plainLines(e.message); };
+    w.onmessage = e => {
+      if (g !== gen || e.data.id !== job) return;   // a newer drawing is on its way
+      clearTimeout(watchdog); setSlopes(e.data.features);
+      try { localStorage.setItem(SHAPES, JSON.stringify(e.data.features)); } catch(err){}
+      if (!pistesIn){ pistesIn = true; rest(); }
+    };
+  }
+  if (!worker) return;   // still starting: it will pick up the latest list itself
+  clearTimeout(watchdog); watchdog = setTimeout(() => plainLines('took too long'), 40000);
+  worker.postMessage({id:++job, shut:latest, geo});
+}
 function showPistes(raw){
-  const geo = identify(raw);
-  map.getSource('pistes').setData(geo);
-  try { slopes = mergePistes(geo); allKeys = slopes.keys; drawn = null; merged = true; }
-  catch(e){ merged = false; console.warn('slopes not joined', e); } // the plain lines are shown instead
-  $('c-pistes').onchange();
-  pistesIn = true; paint(); rest();
+  GEO = identify(raw);
+  allKeys = [...new Set(GEO.features.filter(f => f.properties.kind==='piste').map(f => f.properties.k).filter(Boolean))];
+  map.getSource('pistes').setData(GEO); prepTaps(); sent = null;
+  let old = null; try { old = JSON.parse(localStorage.getItem(SHAPES)||'null'); } catch(e){}
+  if (old?.length && !pistesIn){ setSlopes(old); pistesIn = true; }
+  paint(); $('c-pistes').onchange(); rest();
 }
 
 function toGeo(osm){
@@ -643,9 +691,13 @@ function paint(){
   if (!map.getLayer('slopeFill')) return;
   const p = $('c-pstat').checked && fresh(), l = $('c-lstat').checked && fresh();
   const shut = p ? allKeys.filter(k => ['closed','prep'].includes(pisteStatus(k))) : [];
-  if (slopes && drawn !== shut.join()){ // redraw only when something opened or closed
-    const set = new Set(shut); drawn = shut.join();
-    map.getSource('slopes').setData({type:'FeatureCollection', features:[...slopes.feats, ...slopes.fills(k => set.has(k))]});
+  if (GEO && (sent === null || sent !== shut.join())){ // redraw only when something opened or closed
+    const first = sent === null; sent = shut.join(); join(shut, first ? GEO : undefined);
+  }
+  if (!merged){ // simple drawing: colour the plain bands instead
+    const isShut = ['in',['get','k'],['literal',shut]], c = ['case',isShut,GREY,['get','col']];
+    map.setPaintProperty('piste','line-color',c); map.setPaintProperty('pisteArea','fill-color',c);
+    map.setPaintProperty('pisteArea','fill-opacity', p ? ['case',['==',['get','k'],''],0,0.3] : 0.16); map.setPaintProperty('piste','line-opacity', p ? 0.45 : 0.2);
   }
   map.setPaintProperty('slopeFill','fill-opacity', p ? ['case',['==',['get','shut'],true],0.5,['==',['get','col'],'#111111'],0.6,0.3] : 0.16);
   const off = l ? Object.keys(S.lifts).filter(id => S.lifts[id]==='closed' || S.lifts[id]==='prep') : [];
@@ -683,7 +735,8 @@ function card(p){
     const row = el('div', 'prow'), t = el('div'), known = LIFTS.find(l => l[0] === p.lid);
     t.append(el('b', '', known ? known[1] : p.name || (p.type === 'magic_carpet' ? 'Magic carpet' : 'Lift')), el('div', 'sub', 'Lift'));
     row.append(t, known ? chip(S?.lifts[p.lid]) : el('span', 'chip none', 'No live status')); d.append(row);
-  } else if (/^[~?]/.test(p.k)){
+  } else if (!p.k || /^[~?]/.test(p.k)){
+    p = {...p, k:p.k||'?'};
     const keys = p.k[0] === '~' ? p.k.slice(1).split('+') : [], cls = Object.keys(COL).find(c => COL[c] === p.col);
     d.append(el('b', '', p.k[0] === '?' && p.k.length > 1 ? p.k.slice(1) : 'Unnumbered run'));
     d.append(el('div', 'sub', (LEVEL[cls]||'Difficulty unknown') + '. The resort lists no status for it' + (keys.length ? '. It touches:' : '.')));
@@ -692,17 +745,38 @@ function card(p){
   if (S) d.append(el('div', 'when', fresh() ? 'Checked ' + clock(S.at) : 'Last known, from ' + clock(S.at)));
   return d;
 }
+// which piste is at this spot: the nearest run that looks the way the tapped slope does
+let TAPS = [];
+const mx = c => [c[0]*111320*Math.cos(47.23*Math.PI/180), c[1]*110574];
+function prepTaps(){
+  TAPS = GEO.features.filter(f => f.properties.kind==='piste' && f.properties.k).map(f => {
+    const g = f.geometry, poly = /Polygon/.test(g.type);
+    return {p:f.properties, poly, ls:(g.type==='LineString' ? [g.coordinates] : g.type==='MultiPolygon' ? g.coordinates.flat() : g.coordinates).map(l => l.map(mx))};
+  });
+}
+function pisteAt(ll, slope){
+  const [x,y] = mx([ll.lng, ll.lat]), shut = sent ? new Set(sent.split(',')) : new Set();
+  const dist = t => { let d = 1/0, inside = false;
+    for (const l of t.ls) for (let i=1;i<l.length;i++){ const a=l[i-1], b=l[i], vx=b[0]-a[0], vy=b[1]-a[1], n=vx*vx+vy*vy, u=n ? Math.max(0,Math.min(1,((x-a[0])*vx+(y-a[1])*vy)/n)) : 0;
+      d = Math.min(d, Math.hypot(x-a[0]-u*vx, y-a[1]-u*vy));
+      if (t.poly && (a[1]>y) !== (b[1]>y) && x < (b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0]) inside = !inside; }
+    return t.poly ? (inside ? 17 : d+17) : d; };
+  const best = ok => { let r = null, m = 250; for (const t of TAPS) if (ok(t.p)){ const d = dist(t); if (d < m){ m = d; r = t.p; } } return r; };
+  const same = p => slope.shut ? shut.has(p.k) : p.col === slope.col && !shut.has(p.k);
+  return best(same) || best(() => true);
+}
 function tapped(pt){
   const vis = l => map.getLayer(l) && map.getLayoutProperty(l,'visibility') !== 'none';
   const q = (ls, r) => { ls = ls.filter(vis); return ls.length ? map.queryRenderedFeatures(r ? [[pt.x-r,pt.y-r],[pt.x+r,pt.y+r]] : pt, {layers:ls})[0] : null; };
-  const P = ['slopeTap','piste','pisteArea'];
+  const P = ['slopeFill','piste','pisteArea'];
   return q(['lift'],6) || q(P) || q(['lift'],16) || q(P,8);  // lifts are thin, so allow for a finger
 }
 map.on('click', e => {
   popup.remove(); const f = tapped(e.point); if (!f) return;
+  const p = f.layer.id === 'slopeFill' ? pisteAt(e.lngLat, f.properties) || {k:'?', col:f.properties.col} : f.properties;
   const {x,y} = e.point, w = map.getContainer().clientWidth;  // stay clear of the label at the top and the screen edges
   popup.options.anchor = (y < 270 ? 'top' : 'bottom') + (x < 150 ? '-left' : x > w-150 ? '-right' : '');
-  popup.setLngLat(e.lngLat).setDOMContent(card(f.properties)).addTo(map);
+  popup.setLngLat(e.lngLat).setDOMContent(card(p)).addTo(map);
 });
 map.on('mousemove', e => { if (!e.originalEvent.buttons) map.getCanvas().style.cursor = tapped(e.point) ? 'pointer' : ''; });
 
