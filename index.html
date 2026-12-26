@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Ski Trail</title>
-<meta name="version" content="7">
+<meta name="version" content="8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#eef3f8">
 <link rel="manifest" href="manifest.json">
@@ -21,7 +21,7 @@
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 .maplibregl-ctrl-top-right{top:env(safe-area-inset-top)!important}
-@media(max-width:759px){.maplibregl-ctrl-bottom-right{bottom:calc(env(safe-area-inset-bottom) + 66px)!important}}
+@media(max-width:759px){.maplibregl-ctrl-bottom-right{bottom:calc(var(--sheet,60px) + 6px)!important}}
 html,body{margin:0;height:100%;overflow:hidden;background:#eef3f8;color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif}
 #map{position:fixed;inset:0}
 h1,h2{font-family:"Barlow Condensed",Barlow,sans-serif;margin:0;line-height:1.05}
@@ -40,20 +40,32 @@ button:focus-visible,select:focus-visible,input:focus-visible,label:focus-within
 #brand{position:relative}#brand h1{font-size:22px;padding-right:64px}
 #ver{position:absolute;top:0;right:0;min-width:56px;height:44px;padding:0 12px 8px;border:0;background:none;font-size:13px;font-weight:600;color:var(--blue);text-align:right;cursor:pointer}
 #brand p{margin:0;font-size:12px;color:var(--mute)}
-#status{background:var(--card);border-radius:999px;padding:6px 12px;font-size:12px;box-shadow:0 2px 12px rgba(16,32,47,.18);max-width:66vw}
+#status{background:var(--card);border-radius:999px;padding:6px 12px;font-size:12px;box-shadow:0 2px 12px rgba(16,32,47,.18);max-width:62vw}
+#line{display:flex;gap:6px;align-items:center}
+#refresh{position:relative;flex:none;width:36px;height:36px;border:0;border-radius:50%;background:var(--card);color:var(--blue);display:grid;place-items:center;box-shadow:0 2px 12px rgba(16,32,47,.18);cursor:pointer}
+#refresh::after{content:"";position:absolute;inset:-5px}
+#refresh[aria-busy=true] svg{animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+#av{display:flex;align-items:center;gap:8px;max-width:100%;min-height:34px;border:0;border-radius:999px;background:var(--card);padding:4px 13px 4px 5px;font-size:13px;font-weight:600;text-align:left;box-shadow:0 2px 12px rgba(16,32,47,.18);cursor:pointer}
+.lvl{flex:none;width:26px;height:26px;border-radius:7px;font:700 16px/26px Barlow,sans-serif;text-align:center;background:#dfe5ec;color:#10202f}
+.l1{background:#ccff66}.l2{background:#ffff00}.l3{background:#ff9900}.l4{background:#e60000;color:#fff}.l5{background:repeating-conic-gradient(#b00000 0 25%,#1a0000 0 50%) 0 0/9px 9px;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000}
+#avcard{width:min(300px,100%);max-height:52vh;overflow-y:auto;background:#fff;border-radius:14px;padding:12px;box-shadow:0 4px 18px rgba(16,32,47,.28);font-size:14px;line-height:1.35}
+#avcard>*{margin:0 0 8px}#avcard>:last-child{margin:0}#avcard .arow{display:flex;gap:9px;align-items:center}#avcard a{color:var(--blue);font-weight:600;display:inline-block;padding:8px 0}
 </style>
 <header id="top">
-  <div id="brand"><h1>Ski Trail</h1><p>Kitzsteinhorn · Maiskogel</p><button id="ver" type="button" aria-label="Version. Tap to check for an update">v7</button></div>
-  <div id="status" role="status">Loading terrain…</div>
+  <div id="brand"><h1>Ski Trail</h1><p>Kitzsteinhorn · Maiskogel</p><button id="ver" type="button" aria-label="Version. Tap to check for an update">v8</button></div>
+  <div id="line"><div id="status" role="status">Loading terrain…</div>
+    <button id="refresh" type="button" aria-label="Refresh lifts, pistes and avalanche danger"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5A8 8 0 1 0 18 17.3"/><path d="M20.5 5.5v6h-6"/></svg></button></div>
+  <button id="av" type="button" aria-expanded="false" aria-controls="avcard"><i class="lvl">?</i><span>Avalanche danger…</span></button>
+  <div id="avcard" hidden></div>
 </header>
 
 <style>
-#sheet{position:fixed;left:0;right:0;bottom:0;z-index:3;background:var(--card);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-radius:18px 18px 0 0;box-shadow:0 -4px 20px rgba(16,32,47,.2);padding:0 14px calc(env(safe-area-inset-bottom) + 12px);max-height:62vh;overflow-y:auto}
+#sheet{position:fixed;left:0;right:0;bottom:0;z-index:3;background:var(--card);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-radius:18px 18px 0 0;box-shadow:0 -4px 20px rgba(16,32,47,.2);padding:0 14px calc(env(safe-area-inset-bottom) + 12px);max-height:38vh;overflow-y:auto;overscroll-behavior:contain}
 @media(min-width:760px){#sheet{left:12px;right:auto;bottom:12px;width:380px;border-radius:18px;max-height:calc(100vh - 110px)}}
 #sheet summary{list-style:none;cursor:pointer;padding:10px 0 8px;display:flex;align-items:center;gap:10px;min-height:44px}
 #sheet summary::-webkit-details-marker{display:none}
 #sheet summary::before{content:"";width:38px;height:5px;border-radius:3px;background:#c4cdd7;position:absolute;left:50%;top:6px;transform:translateX(-50%)}
-#sheet summary h2{font-size:20px}#sheet[open] summary{padding-bottom:4px}
+#sheet summary h2{font-size:20px}#sheet[open] summary{min-height:36px;padding:9px 0 2px}#sheet[open] summary h2{font-size:17px}
 #sheet summary span{margin-left:auto;font-size:13px;color:var(--mute)}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
 .lab{font-size:13px;color:var(--mute);width:100%;margin-bottom:-2px}
@@ -69,9 +81,10 @@ input[type=range]{flex:1;accent-color:var(--red);min-height:44px}
 .legend i{display:inline-block;width:20px;height:10px;border-radius:3px;margin-right:5px;vertical-align:middle;border:1px solid var(--c);background:color-mix(in srgb,var(--c) 18%,transparent)}
 small{color:var(--mute);font-size:13px}
 .legend .ln{height:3px;border:0;background:var(--c)}
-.part{border-top:1px solid var(--line);padding:10px 0 12px}
-.part h3{font:700 18px/1.1 "Barlow Condensed",Barlow,sans-serif;margin:0}
-.part .row{margin:6px 0}.part .row:last-child{margin-bottom:0}
+.part{padding:4px 0 6px}
+.part .row{margin:4px 0}.part .btn{min-height:40px;padding:0 12px}
+#tabs{margin-bottom:4px}#tabs button{min-height:38px}#tabs button[aria-selected=true]{background:#fff;box-shadow:0 1px 4px rgba(16,32,47,.18)}.part .row:last-child{margin-bottom:0}
+.maplibregl-popup{z-index:3}
 .tap .maplibregl-popup-content{border-radius:14px;padding:12px;box-shadow:0 4px 18px rgba(16,32,47,.28);font:15px/1.3 Barlow,system-ui,sans-serif;color:var(--ink)}
 .card{display:grid;gap:8px;min-width:190px}
 .prow{display:flex;align-items:center;gap:9px}.prow>div{flex:1}.prow b{display:block;overflow-wrap:anywhere;-webkit-hyphens:auto;hyphens:auto}
@@ -83,15 +96,19 @@ small{color:var(--mute);font-size:13px}
 <details id="sheet" open>
   <summary><h2>Map</h2><span id="sumtxt">Tap to fold</span></summary>
 
-  <section class="part"><h3>Lifts</h3>
+  <div class="seg" id="tabs" role="tablist" aria-label="Menu">
+    <button role="tab" data-tab="lifts" aria-selected="true">Lifts</button><button role="tab" data-tab="pistes" aria-selected="false">Pistes</button><button role="tab" data-tab="general" aria-selected="false">General</button><button role="tab" data-tab="run" aria-selected="false" hidden>My run</button>
+  </div>
+
+  <section class="part" data-part="lifts" role="tabpanel" aria-label="Lifts">
     <div class="row">
       <label class="chk"><input id="c-lifts" type="checkbox" checked> Show lifts</label>
       <label class="chk"><input id="c-lstat" type="checkbox" checked> Lift status</label>
     </div>
-    <div class="legend"><span><i class="ln" style="--c:#3a3f45"></i>Lift</span><span><i class="ln" style="--c:#e01e25"></i>Closed</span></div>
+    <div class="legend"><span><i class="ln" style="--c:#0f9d4c"></i>Open</span><span><i class="ln" style="--c:#e01e25"></i>Closed</span><span><i class="ln" style="--c:#3a3f45"></i>No status</span></div>
   </section>
 
-  <section class="part"><h3>Pistes</h3>
+  <section class="part" data-part="pistes" role="tabpanel" aria-label="Pistes" hidden>
     <div class="row">
       <label class="chk"><input id="c-pistes" type="checkbox" checked> Show pistes</label>
       <label class="chk"><input id="c-pstat" type="checkbox" checked> Piste status</label>
@@ -99,28 +116,28 @@ small{color:var(--mute);font-size:13px}
     <div class="legend"><span><i style="--c:#1f63e0"></i>Blue</span><span><i style="--c:#e3262b"></i>Red</span><span><i style="--c:#111"></i>Black</span><span><i style="--c:#f28c00;border-style:dashed"></i>Ski route</span><span><i style="--c:#1f63e0;background:#c3c9d0"></i>Closed (outline keeps its colour)</span></div>
   </section>
 
-  <section class="part" id="general"><h3>General</h3>
-    <div class="row"><div class="lab">Look</div>
+  <section class="part" id="general" data-part="general" role="tabpanel" aria-label="General" hidden>
+    <div class="row">
       <div class="seg" role="group" aria-label="Map look">
         <button id="b-winter" aria-pressed="true">Winter</button>
         <button id="b-sat" aria-pressed="false">Satellite</button>
       </div>
       <label class="chk"><input id="c-3d" type="checkbox" checked> 3D</label>
     </div>
-    <div class="row" id="snowrow"><div class="lab">Snow line <b id="slv">1000 m</b></div>
+    <div class="row" id="snowrow"><label for="snow" class="snl">Snow line <b id="slv">1000 m</b></label>
       <input id="snow" type="range" min="700" max="3000" step="50" value="1000" aria-label="Snow line in metres">
     </div>
-    <div class="row"><div class="lab">Jump to</div>
+    <div class="row" role="group" aria-label="Jump to">
       <button class="btn" data-v="all">Overview</button>
       <button class="btn" data-v="kitz">Kitzsteinhorn</button>
       <button class="btn" data-v="mais">Maiskogel</button>
     </div>
   </section>
+  <section class="part" id="run" data-part="run" role="tabpanel" aria-label="My run" hidden></section>
 </details>
 
 <style>
-#trk{border-top:1px solid var(--line);margin-top:12px;padding-top:6px}
-#trk h2{font-size:20px;margin-top:6px}
+#trk h2{font-size:18px;margin-top:4px}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0}
 .stats div{background:#f1f4f8;border-radius:10px;padding:6px 8px}
 .stats b{display:block;font:700 20px/1.1 "Barlow Condensed",sans-serif}
@@ -152,13 +169,14 @@ small{color:var(--mute);font-size:13px}
 </section>
 
 <style>
-#load{margin:12px 0 4px}
+#load{margin:6px 0 0;flex-wrap:nowrap}#load .btn{flex:none}
+.snl{font-size:14px;min-width:128px}#snowrow{margin:0}#snowrow input{min-height:38px}
 #file{position:absolute;opacity:0;width:1px;height:1px}
 </style>
 <div id="load" class="row">
   <label class="btn main" for="file" style="display:inline-flex;align-items:center">Load a recording</label>
   <input id="file" type="file" accept=".zip,.csv,.gpx,application/zip,text/csv">
-  <small style="width:100%">Sensor Logger zip (Location + Headphone Motion), a Location.csv, or a GPX file. Stays on your phone.</small>
+  <small>Sensor Logger zip, CSV or GPX. Stays on your phone.</small>
 </div>
 
 <!-- runs in the background, so working out the slopes can never freeze the page -->
@@ -308,7 +326,13 @@ onmessage = e => {
 const $ = id => document.getElementById(id);
 const sheet = $('sheet');
 if (innerWidth < 760) { sheet.open = false; $('sumtxt').textContent = 'Tap for controls'; }
-$('general').append($('load'), $('trk'));
+$('general').append($('load')); $('run').append($('trk'));
+const tab = name => { document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name));
+  document.querySelectorAll('[data-part]').forEach(x => x.hidden = x.dataset.part !== name); sheet.scrollTop = 0; };
+document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => tab(b.dataset.tab));
+const showRun = () => { $('trk').hidden = false; document.querySelector('[data-tab=run]').hidden = false; tab('run'); };
+const sheetH = () => innerWidth < 760 ? sheet.offsetHeight : 0;
+new ResizeObserver(() => document.documentElement.style.setProperty('--sheet', sheetH() + 'px')).observe(sheet);
 const status = t => { $('status').textContent = t; };
 
 // ---------- area ----------
@@ -332,7 +356,7 @@ const RIBBON = ['interpolate',['exponential',2],['zoom'],10,0.34,12,1.35,18,86];
 const style = {
   version:8,
   sources:{ terrain:DEM, shade:DEM, sat:SAT,
-    pistes:{type:'geojson', data:{type:'FeatureCollection',features:[]}, attribution:'Pistes © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · Status: Kitzsteinhorn / intermaps'},
+    pistes:{type:'geojson', data:{type:'FeatureCollection',features:[]}, attribution:'Pistes © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · Status: Kitzsteinhorn / intermaps · Avalanche danger: LWD Salzburg'},
     slopes:{type:'geojson', data:{type:'FeatureCollection',features:[]}, tolerance:0},
     track:{type:'geojson', data:{type:'FeatureCollection',features:[]}} },
   layers:[
@@ -376,7 +400,9 @@ let snowOK = false;
 const snowRamp = sl => ['interpolate',['linear'],['elevation'],
   0,'#6f8460', Math.max(1,sl-250),'#8a9a72', Math.max(2,sl-60),'#c9d2c4', Math.max(3,sl),'#f7f9fc', 5000,'#ffffff'];
 
-map.once('load', () => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show')); // credits start folded behind the i button
+const foldCredits = setInterval(() => { // credits start folded behind the i button
+  const a = document.querySelector('.maplibregl-ctrl-attrib.maplibregl-compact-show'); if (a){ a.classList.remove('maplibregl-compact-show'); a.removeAttribute('open'); clearInterval(foldCredits); } }, 100);
+setTimeout(() => clearInterval(foldCredits), 8000);
 map.once('style.load', () => { // not 'load', which waits for every terrain tile
   map.setTerrain({source:'terrain', exaggeration:1.25});
   try { map.setSky({'sky-color':'#a9c8ec','horizon-color':'#e9f1fa','fog-color':'#ffffff',
@@ -386,7 +412,7 @@ map.once('style.load', () => { // not 'load', which waits for every terrain tile
     snowOK = true;
   } catch(e) { $('snowrow').hidden = true; }
   status('Loading pistes…');
-  loadStatus(); loadPistes();
+  drawAvalanche(); loadStatus(); loadAvalanche(); loadPistes();
 });
 map.on('idle', () => { if ($('status').textContent === 'Loading terrain…') status('Ready'); });
 map.on('error', e => { if (e && e.sourceId === 'sat') status('Satellite tiles failed to load'); });
@@ -407,7 +433,7 @@ function setLook(sat){
 $('b-winter').onclick = () => setLook(false);
 $('b-sat').onclick = () => setLook(true);
 
-document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => map.flyTo({...VIEWS[b.dataset.v], duration:2200}));
+document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => map.flyTo({...VIEWS[b.dataset.v], offset:[0,-sheetH()/2], duration:2200}));
 let merged = true;
 const show = (l,on) => map.setLayoutProperty(l,'visibility', on?'visible':'none');
 $('c-pistes').onchange = () => { const on = $('c-pistes').checked;
@@ -617,7 +643,7 @@ async function loadPistes(){
   try { await fetchPistes(); } finally { loading = false; }
 }
 const retry = () => { if (missing) { status('Loading pistes…'); loadPistes(); } };
-$('status').addEventListener('click', () => missing ? retry() : (status('Checking status…'), loadStatus()));
+$('status').addEventListener('click', () => missing ? retry() : $('refresh').click());
 addEventListener('online', retry);
 async function fetchPistes(){
   let cached = null;
@@ -666,7 +692,7 @@ const clock = t => { const d = new Date(t), hm = d.toLocaleTimeString('en-GB',{h
   return d.toDateString() === new Date().toDateString() ? hm : d.toLocaleDateString('en-GB',{day:'numeric',month:'short'}) + ' ' + hm; };
 
 async function loadStatus(){
-  if (liveBusy) return; liveBusy = true;
+  if (liveBusy) return; liveBusy = true; let ok = false;
   const stop = new AbortController(), t = setTimeout(()=>stop.abort(), 15000);
   try {
     const r = await fetch(LIVE, {cache:'no-store', signal:stop.signal}); if (!r.ok) throw new Error(r.status);
@@ -675,9 +701,9 @@ async function loadStatus(){
     for (const p of j.slopes||[]){ const m = /^(x\d+|\d+[a-z]?)\s/i.exec(p.popup?.title||''); if (m) pistes[/^x/i.test(m[1]) ? m[1].toUpperCase() : m[1].toLowerCase()] = word(p.status); }
     if (!Object.keys(lifts).length || !Object.keys(pistes).length) throw new Error('empty list');
     S = {at:Date.now(), lifts, pistes};
-    try { localStorage.setItem(SAVED, JSON.stringify(S)); } catch(e){}
+    ok = true; try { localStorage.setItem(SAVED, JSON.stringify(S)); } catch(e){}
   } catch(e){} finally { clearTimeout(t); liveBusy = false; }
-  paint(); rest();
+  paint(); rest(); return ok;
 }
 
 // status of a stretch of piste, from the key identify() gave it
@@ -700,8 +726,8 @@ function paint(){
     map.setPaintProperty('pisteArea','fill-opacity', p ? ['case',['==',['get','k'],''],0,0.3] : 0.16); map.setPaintProperty('piste','line-opacity', p ? 0.45 : 0.2);
   }
   map.setPaintProperty('slopeFill','fill-opacity', p ? ['case',['==',['get','shut'],true],0.5,['==',['get','col'],'#111111'],0.6,0.3] : 0.16);
-  const off = l ? Object.keys(S.lifts).filter(id => S.lifts[id]==='closed' || S.lifts[id]==='prep') : [];
-  map.setPaintProperty('lift','line-color', ['case',['in',['get','lid'],['literal',off]],'#e01e25','#3a3f45']);
+  const lids = ok => l ? Object.keys(S.lifts).filter(id => ok.includes(S.lifts[id])) : [];
+  map.setPaintProperty('lift','line-color', ['case',['in',['get','lid'],['literal',lids(['closed','prep'])]],'#e01e25',['in',['get','lid'],['literal',lids(['open'])]],'#0f9d4c','#3a3f45']);
 }
 // what the label at the top says when nothing else is going on
 function rest(){
@@ -712,9 +738,68 @@ function rest(){
   const n = o => Object.keys(o).filter(k => o[k]==='open' && k[0]!=='X').length, l = n(S.lifts), p = n(S.pistes);
   status(`${l} lift${l===1?'':'s'}, ${p} piste${p===1?'':'s'} open · ${clock(S.at)}`);
 }
-setInterval(() => { if (!document.hidden) loadStatus(); }, 180000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && (!S || Date.now()-S.at > 60000)) loadStatus(); });
-addEventListener('online', loadStatus);
+const avDue = () => { if (Date.now()-avAt > 18e5 || !avNow(B)) loadAvalanche(); };   // every half hour, or as soon as the old one ends
+setInterval(() => { if (!document.hidden){ loadStatus(); avDue(); } }, 180000);
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (!S || Date.now()-S.at > 60000) loadStatus(); avDue(); });
+addEventListener('online', () => { loadStatus(); avDue(); });
+
+// ---------- avalanche danger ----------
+// Official bulletin of the Salzburg avalanche service. All three ski hills lie in its region Glockner Group North.
+const AV_REGION = 'AT-05-10', AV_SAVED = 'skitrail-avalanche-v1', AV_PAGE = 'https://lawine.salzburg.at/en/';
+const AV = {low:[1,'Low'], moderate:[2,'Moderate'], considerable:[3,'Considerable'], high:[4,'High'], very_high:[5,'Very high']};
+const PROBLEM = {new_snow:'New snow', wind_slab:'Wind slab', persistent_weak_layers:'Weak layers in the old snow', wet_snow:'Wet snow', gliding_snow:'Gliding snow', cornices:'Cornices', no_distinct_avalanche_problem:'No single main problem', favourable_situation:'Favourable situation'};
+let B = null, avAt = 0;
+try { B = JSON.parse(localStorage.getItem(AV_SAVED)||'null'); } catch(e){}
+const avNow = b => !!b?.validTime && Date.parse(b.validTime.startTime) <= Date.now() && Date.now() < Date.parse(b.validTime.endTime);
+const where = e => { const m = v => /^\d+$/.test(v) ? v + ' m' : 'the treeline', a = e?.lowerBound, z = e?.upperBound;
+  return a && z ? `${m(a)} to ${m(z)}` : a ? 'above ' + m(a) : z ? 'below ' + m(z) : 'at all altitudes'; };
+const avRows = b => (b.dangerRatings||[]).filter(r => AV[r.mainValue]).sort((x,y) => AV[y.mainValue][0]-AV[x.mainValue][0]);
+
+async function loadAvalanche(){ // a new bulletin starts around 17:00 and is filed under the next day
+  const day = t => new Date(t).toLocaleDateString('en-CA',{timeZone:'Europe/Vienna'}), late = +new Date().toLocaleString('en-GB',{timeZone:'Europe/Vienna',hour:'2-digit',hour12:false}) >= 16;
+  const days = [day(Date.now()), day(Date.now()+864e5)]; if (late) days.reverse();
+  let ok = false;
+  for (const d of days){
+    const stop = new AbortController(), t = setTimeout(()=>stop.abort(), 15000);
+    try {
+      const r = await fetch(`https://static.avalanche.report/eaws_bulletins/${d}/${d}-AT-05.json`, {cache:'no-store', signal:stop.signal});
+      if (!r.ok) continue;
+      const b = (await r.json()).bulletins.find(b => avNow(b) && b.regions.some(x => x.regionID === AV_REGION));
+      if (!b || !avRows(b).length) continue;
+      B = {validTime:b.validTime, dangerRatings:b.dangerRatings, avalancheProblems:b.avalancheProblems, highlights:b.highlights, tendency:b.tendency, region:b.regions.find(x => x.regionID === AV_REGION).name};
+      ok = true; avAt = Date.now(); try { localStorage.setItem(AV_SAVED, JSON.stringify(B)); } catch(e){}
+      break;
+    } catch(e){} finally { clearTimeout(t); }
+  }
+  drawAvalanche(); return ok;
+}
+function drawAvalanche(){
+  const box = $('av'), lvl = box.firstElementChild, txt = box.lastElementChild, c = $('avcard'); c.textContent = '';
+  const link = el('a', '', 'Open the official bulletin'); link.href = AV_PAGE; link.target = '_blank'; link.rel = 'noopener';
+  if (!avNow(B)){ lvl.className = 'lvl'; lvl.textContent = '?'; txt.textContent = 'No current avalanche level';
+    c.append(el('p', '', 'The current avalanche bulletin could not be loaded. Check it before you leave the pistes.'), link); return; }
+  const rows = avRows(B), [n, word] = AV[rows[0].mainValue], when = {earlier:', earlier in the day', later:', later in the day'};
+  lvl.className = 'lvl l' + n; lvl.textContent = n;
+  txt.textContent = `Avalanche: ${word.toLowerCase()} ${where(rows[0].elevation)}`;
+  c.append(el('b', '', 'Avalanche danger, ' + B.region));
+  for (const r of rows){ const [k, w] = AV[r.mainValue], d = el('div', 'arow'), t = el('div'); t.append(el('b', '', w), ' ' + where(r.elevation) + (when[r.validTimePeriod]||'')); d.append(el('i', 'lvl l'+k, k), t); c.append(d); }
+  const pr = [...new Set((B.avalancheProblems||[]).map(x => (PROBLEM[x.problemType]||x.problemType.replace(/_/g,' ')) + ' ' + where(x.elevation)))];
+  if (pr.length) c.append(el('div', '', 'Main problems: ' + pr.join('; ') + '.'));
+  if (B.highlights) c.append(el('div', '', B.highlights));
+  const tr = {increasing:'rising', decreasing:'easing', steady:'about the same'}[B.tendency?.[0]?.tendencyType];
+  c.append(el('div', 'sub', (tr ? 'Next day: ' + tr + '. ' : '') + 'Valid until ' + clock(B.validTime.endTime) + '. This level is for terrain away from the open, secured pistes.'), link);
+}
+const avOpen = on => { $('avcard').hidden = !on; $('av').setAttribute('aria-expanded', on); };
+$('av').onclick = () => { popup.remove(); avOpen($('avcard').hidden); };
+
+// the round button: everything at once
+$('refresh').onclick = async () => {
+  const b = $('refresh'); if (b.getAttribute('aria-busy') === 'true') return;
+  b.setAttribute('aria-busy', 'true'); if (missing) loadPistes(); else status('Refreshing…');
+  const [a, c] = await Promise.all([loadStatus(), loadAvalanche()]);
+  b.setAttribute('aria-busy', 'false');
+  if (!a || !c){ status(!a && !c ? 'Refresh failed, no connection?' : !a ? 'Lift status not refreshed' : 'Avalanche level not refreshed'); setTimeout(rest, 4000); }
+};
 
 // ---------- tap a lift or piste ----------
 const WORDS = {open:'Open', closed:'Closed', prep:'In preparation', '':'Status unknown'};
@@ -740,7 +825,7 @@ function card(p){
     const keys = p.k[0] === '~' ? p.k.slice(1).split('+') : [], cls = Object.keys(COL).find(c => COL[c] === p.col);
     d.append(el('b', '', p.k[0] === '?' && p.k.length > 1 ? p.k.slice(1) : 'Unnumbered run'));
     d.append(el('div', 'sub', (LEVEL[cls]||'Difficulty unknown') + '. The resort lists no status for it' + (keys.length ? '. It touches:' : '.')));
-    for (const k of keys.slice(0,4)) d.append(pisteRow(k, true));
+    for (const k of keys.slice(0,3)) d.append(pisteRow(k, true));
   } else for (const k of p.k.split('+')) d.append(pisteRow(k));
   if (S) d.append(el('div', 'when', fresh() ? 'Checked ' + clock(S.at) : 'Last known, from ' + clock(S.at)));
   return d;
@@ -772,11 +857,17 @@ function tapped(pt){
   return q(['lift'],6) || q(P) || q(['lift'],16) || q(P,8);  // lifts are thin, so allow for a finger
 }
 map.on('click', e => {
-  popup.remove(); const f = tapped(e.point); if (!f) return;
+  popup.remove(); const f = tapped(e.point); if (!f) return avOpen(false);
   const p = f.layer.id === 'slopeFill' ? pisteAt(e.lngLat, f.properties) || {k:'?', col:f.properties.col} : f.properties;
-  const {x,y} = e.point, w = map.getContainer().clientWidth;  // stay clear of the label at the top and the screen edges
-  popup.options.anchor = (y < 270 ? 'top' : 'bottom') + (x < 150 ? '-left' : x > w-150 ? '-right' : '');
-  popup.setLngLat(e.lngLat).setDOMContent(card(p)).addTo(map);
+  avOpen(false);
+  const {x,y} = e.point, w = map.getContainer().clientWidth, c = card(p);
+  const up = y - $('top').getBoundingClientRect().bottom - 30, down = innerHeight - sheetH() - y - 30;
+  c.style.cssText = `max-height:${Math.max(up, down, 90) - 24}px;overflow-y:auto`;
+  popup.options.anchor = 'bottom'; popup.setOffset(0).setLngLat(e.lngLat).setDOMContent(c).addTo(map);
+  const box = popup.getElement(), half = box.offsetWidth/2, above = up >= box.offsetHeight - 12 || up >= down;
+  const dx = Math.max(0, half + 6 - x) - Math.max(0, x + half + 6 - w);  // slide sideways to stay on screen
+  popup.options.anchor = above ? 'bottom' : 'top'; popup.setOffset([dx, above ? -8 : 8]);
+  box.querySelector('.maplibregl-popup-tip').style.transform = `translateX(${Math.max(20-half, Math.min(half-20, -dx))}px)`;
 });
 map.on('mousemove', e => { if (!e.originalEvent.buttons) map.getCanvas().style.cursor = tapped(e.point) ? 'pointer' : ''; });
 
@@ -908,7 +999,7 @@ function showPoint(i){
   drawChart();
 }
 $('scrub').addEventListener('input', e => showPoint(+e.target.value));
-$('scrub').addEventListener('change', e => { const p=T[+e.target.value]; if (p) map.easeTo({center:[p.lon,p.lat], duration:600}); });
+$('scrub').addEventListener('change', e => { const p=T[+e.target.value]; if (p) map.easeTo({center:[p.lon,p.lat], offset:[0,-sheetH()/2], duration:600}); });
 
 function stats(){
   let dist=0, drop=0;
@@ -952,15 +1043,15 @@ $('file').addEventListener('change', async e => {
     if (!loc || loc.length < 2) throw new Error('No GPS points found');
     T = loc.sort((a,b)=>(a.t??0)-(b.t??0));
     fillSpeed(); applyMotion();
-    $('trk').hidden = false; $('axisrow').hidden = !motion;
+    showRun(); $('axisrow').hidden = !motion;
     $('trkname').textContent = f.name.replace(/\.[^.]+$/,'');
     $('scrub').max = T.length-1; $('scrub').value = 0;
     setMode(motion ? 'edge' : 'speed');
     stats(); showPoint(0);
     const lons = T.map(p=>p.lon), lats = T.map(p=>p.lat);
-    map.fitBounds([[Math.min(...lons),Math.min(...lats)],[Math.max(...lons),Math.max(...lats)]], {padding:60, pitch:60, duration:1800});
+    map.fitBounds([[Math.min(...lons),Math.min(...lats)],[Math.max(...lons),Math.max(...lats)]], {padding:{top:150,left:40,right:60,bottom:sheetH()+30}, pitch:60, duration:1800});
     status(motion ? 'Track + edge angles loaded' : 'Track loaded (no motion file)');
-  } catch(err){ status('Could not read file'); $('readout').textContent = String(err.message||err); $('trk').hidden = false; }
+  } catch(err){ status('Could not read file'); $('readout').textContent = String(err.message||err); showRun(); }
 });
 
 $('sheet').addEventListener('toggle', () => { $('sumtxt').textContent = sheet.open ? 'Tap to fold' : 'Tap for controls'; });
