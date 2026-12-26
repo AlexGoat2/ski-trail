@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Ski Trail</title>
-<meta name="version" content="9">
+<meta name="version" content="10">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#eef3f8">
 <link rel="manifest" href="manifest.json">
@@ -52,7 +52,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,label:focus-within
 #avcard>*{margin:0 0 8px}#avcard>:last-child{margin:0}#avcard .arow{display:flex;gap:9px;align-items:center}#avcard a{color:var(--blue);font-weight:600;display:inline-block;padding:8px 0}
 </style>
 <header id="top">
-  <div id="brand"><h1>Ski Trail</h1><p>Kitzsteinhorn · Maiskogel</p><button id="ver" type="button" aria-label="Version. Tap to check for an update">v9</button></div>
+  <div id="brand"><h1>Ski Trail</h1><p>Kitzsteinhorn · Maiskogel</p><button id="ver" type="button" aria-label="Version. Tap to check for an update">v10</button></div>
   <div id="line"><div id="status" role="status">Loading terrain…</div>
     <button id="refresh" type="button" aria-label="Refresh lifts, pistes and avalanche danger"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5A8 8 0 1 0 18 17.3"/><path d="M20.5 5.5v6h-6"/></svg></button></div>
   <button id="av" type="button" aria-expanded="false" aria-controls="avcard"><i class="lvl">?</i><span>Avalanche danger…</span></button>
@@ -97,7 +97,7 @@ small{color:var(--mute);font-size:13px}
   <summary><h2>Map</h2><span id="sumtxt">Tap to fold</span></summary>
 
   <div class="seg" id="tabs" role="tablist" aria-label="Menu">
-    <button role="tab" data-tab="lifts" aria-selected="true">Lifts</button><button role="tab" data-tab="pistes" aria-selected="false">Pistes</button><button role="tab" data-tab="general" aria-selected="false">General</button><button role="tab" data-tab="run" aria-selected="false" hidden>My run</button>
+    <button role="tab" data-tab="lifts" aria-selected="true">Lifts</button><button role="tab" data-tab="pistes" aria-selected="false">Pistes</button><button role="tab" data-tab="general" aria-selected="false">General</button><button role="tab" data-tab="run" aria-selected="false">My runs</button>
   </div>
 
   <section class="part" data-part="lifts" role="tabpanel" aria-label="Lifts">
@@ -133,11 +133,25 @@ small{color:var(--mute);font-size:13px}
       <button class="btn" data-v="mais">Maiskogel</button>
     </div>
   </section>
-  <section class="part" id="run" data-part="run" role="tabpanel" aria-label="My run" hidden></section>
+  <section class="part" id="run" data-part="run" role="tabpanel" aria-label="My runs" hidden>
+    <div id="trkerr" role="alert"></div>
+    <div id="undo" hidden><span></span><button class="btn" type="button">Undo</button></div>
+    <p id="norun">No runs yet. Add a Sensor Logger recording and it shows up here and on the map.</p>
+    <label class="chk" id="showruns" hidden><input id="c-runs" type="checkbox" checked> Show runs on the map</label>
+    <ul id="runs"></ul>
+  </section>
 </details>
 
 <style>
-#trk h2{font-size:18px;margin-top:4px}
+#trk{padding:2px 0 10px}#trk .nm{flex-wrap:nowrap;font-size:14px;color:var(--mute)}
+#rname{flex:1;font-size:16px;min-height:40px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:#fff;color:var(--ink)}
+#runs{list-style:none;margin:0;padding:0}#runs li{border-top:1px solid var(--line)}#runs li:first-child{border-top:0}
+.rrow{display:flex;align-items:center}.pick{flex:1;display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:center;min-height:52px;border:0;background:none;padding:6px 0;text-align:left;cursor:pointer}
+.pick i{grid-row:1/3;width:26px;height:8px;border-radius:4px;background:#ffd500;border:1.5px solid #2a2410;opacity:.4}.pick[aria-pressed=true] i{opacity:1;height:12px;border-radius:6px}
+.pick b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pick span{font-size:13px;color:var(--mute)}
+.bin{flex:none;width:44px;height:44px;border:0;background:none;color:var(--mute);display:grid;place-items:center;cursor:pointer}
+#norun{margin:6px 0 10px;color:var(--mute);font-size:14px}#trkerr{color:#b0141a;font-size:14px;font-weight:600}
+#undo{display:flex;align-items:center;gap:10px;background:#f1f4f8;border-radius:12px;padding:4px 4px 4px 12px;font-size:14px;margin:4px 0}#undo span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0}
 .stats div{background:#f1f4f8;border-radius:10px;padding:6px 8px}
 .stats b{display:block;font:700 20px/1.1 "Barlow Condensed",sans-serif}
@@ -147,9 +161,7 @@ small{color:var(--mute);font-size:13px}
 #chart{width:100%;height:70px;display:block;background:#f1f4f8;border-radius:10px}
 </style>
 <section id="trk" hidden>
-  <h2 id="trkname">Your run</h2>
-  <div id="trkerr" role="alert"></div>
-  <div id="trkbody">
+  <label class="row nm">Name <input id="rname" type="text" maxlength="60" autocomplete="off" enterkeyhint="done"></label>
   <div class="stats" id="stats"></div>
   <div class="row"><div class="lab">Show as</div>
     <div class="seg" role="group" aria-label="Show as">
@@ -169,7 +181,6 @@ small{color:var(--mute);font-size:13px}
   <svg id="chart" aria-label="Track timeline"></svg>
   <input id="scrub" type="range" min="0" max="0" value="0" aria-label="Move along the track">
   <div id="readout"></div>
-  </div>
 </section>
 
 <style>
@@ -180,9 +191,9 @@ small{color:var(--mute);font-size:13px}
 .snl{font-size:14px;min-width:128px}#snowrow{margin:0}#snowrow input{min-height:38px}
 #file-head{position:absolute;opacity:0;width:1px;height:1px}
 </style>
-<div id="load" role="group" aria-label="Load a recording">
-  <label class="up main" for="file-head"><b>AirPods on head</b><span>Load recording</span></label>
-  <input id="file-head" type="file" accept=".json,.zip,.csv,.gpx,application/json,application/zip,text/csv">
+<div id="load" role="group" aria-label="Add a run">
+  <label class="up main" for="file-head"><b>AirPods on head</b><span>Add a run</span></label>
+  <input id="file-head" type="file" multiple accept=".json,.zip,.csv,.gpx,application/json,application/zip,text/csv">
   <button class="up" id="file-boots" type="button" disabled><b>AirPods on boots</b><span>Coming later</span></button>
 </div>
 
@@ -333,11 +344,10 @@ onmessage = e => {
 const $ = id => document.getElementById(id);
 const sheet = $('sheet');
 if (innerWidth < 760) { sheet.open = false; $('sumtxt').textContent = 'Tap for controls'; }
-$('general').append($('load')); $('run').append($('trk'));
+$('run').append($('load'));
 const tab = name => { document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name));
   document.querySelectorAll('[data-part]').forEach(x => x.hidden = x.dataset.part !== name); sheet.scrollTop = 0; };
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => tab(b.dataset.tab));
-const showRun = () => { $('trk').hidden = false; document.querySelector('[data-tab=run]').hidden = false; tab('run'); };
 const sheetH = () => innerWidth < 760 ? sheet.offsetHeight : 0;
 new ResizeObserver(() => document.documentElement.style.setProperty('--sheet', sheetH() + 'px')).observe(sheet);
 const status = t => { $('status').textContent = t; };
@@ -365,6 +375,7 @@ const style = {
   sources:{ terrain:DEM, shade:DEM, sat:SAT,
     pistes:{type:'geojson', data:{type:'FeatureCollection',features:[]}, attribution:'Pistes © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · Status: Kitzsteinhorn / intermaps · Avalanche danger: LWD Salzburg'},
     slopes:{type:'geojson', data:{type:'FeatureCollection',features:[]}, tolerance:0},
+    runs:{type:'geojson', data:{type:'FeatureCollection',features:[]}},
     track:{type:'geojson', data:{type:'FeatureCollection',features:[]}} },
   layers:[
     {id:'bg', type:'background', paint:{'background-color':'#f6f8fb'}},
@@ -386,6 +397,10 @@ const style = {
       paint:{'line-color':['get','col'],'line-opacity':0.2,'line-width':RIBBON}},
     {id:'lift', type:'line', source:'pistes', filter:['==',['get','kind'],'lift'],
       paint:{'line-color':'#3a3f45','line-width':['interpolate',['linear'],['zoom'],11,1.2,15,2.6]}},
+    {id:'runsCase', type:'line', source:'runs', layout:{'line-join':'round','line-cap':'round'},
+      paint:{'line-color':'#2a2410','line-width':['interpolate',['linear'],['zoom'],11,2.8,14,4.4,17,7]}},
+    {id:'runs', type:'line', source:'runs', layout:{'line-join':'round','line-cap':'round'},
+      paint:{'line-color':'#ffd500','line-width':['interpolate',['linear'],['zoom'],11,1.6,14,2.6,17,4.8]}},
     {id:'trackCase', type:'line', source:'track', layout:{'line-join':'round','line-cap':'round'},
       paint:{'line-color':'#2a2410','line-width':['interpolate',['linear'],['zoom'],11,3.6,14,5.6,17,9]}},
     {id:'track', type:'line', source:'track', layout:{'line-join':'round','line-cap':'round'},
@@ -419,7 +434,7 @@ map.once('style.load', () => { // not 'load', which waits for every terrain tile
     snowOK = true;
   } catch(e) { $('snowrow').hidden = true; }
   status('Loading pistes…');
-  drawAvalanche(); loadStatus(); loadAvalanche(); loadPistes();
+  loadRuns(); drawAvalanche(); loadStatus(); loadAvalanche(); loadPistes();
 });
 map.on('idle', () => { if ($('status').textContent === 'Loading terrain…') status('Ready'); });
 map.on('error', e => { if (e && e.sourceId === 'sat') status('Satellite tiles failed to load'); });
@@ -864,7 +879,10 @@ function tapped(pt){
   return q(['lift'],6) || q(P) || q(['lift'],16) || q(P,8);  // lifts are thin, so allow for a finger
 }
 map.on('click', e => {
-  popup.remove(); const f = tapped(e.point); if (!f) return avOpen(false);
+  popup.remove();
+  const {x:rx, y:ry} = e.point, hit = $('c-runs').checked && RUNS.length ? map.queryRenderedFeatures([[rx-9,ry-9],[rx+9,ry+9]], {layers:['runs']})[0] : null;
+  if (hit){ avOpen(false); selectRun(hit.properties.id, false); status(RUNS.find(r => r.id === sel).name + ' selected'); setTimeout(rest, 3000); return; }
+  const f = tapped(e.point); if (!f) return avOpen(false);
   const p = f.layer.id === 'slopeFill' ? pisteAt(e.lngLat, f.properties) || {k:'?', col:f.properties.col} : f.properties;
   avOpen(false);
   const {x,y} = e.point, w = map.getContainer().clientWidth, c = card(p);
@@ -980,11 +998,12 @@ const RAMPS = {
   edge:  {stops:[0,'#2b6cb0',15,'#38b2ac',30,'#ecc94b',45,'#ed8936',60,'#e3262b'], lo:'0°', hi:'60°+', key:'edge'},
   speed: {stops:[0,'#2b6cb0',20,'#38b2ac',40,'#ecc94b',60,'#ed8936',80,'#e3262b'], lo:'0', hi:'80 km/h', key:'kmh'}
 };
+const whole = pts => { const all = [[pts[0].lon,pts[0].lat]]; for (let i=1;i<pts.length;i++) for (const c of curve(pts[i-1],pts[i]).slice(1)) all.push(c); return all; };
 function drawTrack(){
+  if (!T){ map.getSource('track').setData({type:'FeatureCollection', features:[]}); return; }
   const R = RAMPS[mode], k = R.key, feats = [];
   if (mode === 'line'){
-    const all = [[T[0].lon,T[0].lat]]; for (let i=1;i<T.length;i++) all.push(...curve(T[i-1],T[i]).slice(1));
-    feats.push({type:'Feature', properties:{}, geometry:{type:'LineString', coordinates:all}});
+    feats.push({type:'Feature', properties:{}, geometry:{type:'LineString', coordinates:whole(T)}});
   } else for (let i=1;i<T.length;i++){
     const v = T[i][k] ?? T[i-1][k];
     feats.push({type:'Feature', properties:{v: v==null ? -1 : v}, geometry:{type:'LineString', coordinates:curve(T[i-1],T[i])}});
@@ -1001,6 +1020,7 @@ function drawTrack(){
 }
 
 function drawChart(){
+  if (!T) return;
   const svg = $('chart'), w = svg.clientWidth || 340, h = 70, k = RAMPS[mode].key;
   const vals = T.map(p=>p[k]), max = Math.max(1, ...vals.filter(v=>v!=null));
   const x = i => i/(T.length-1)*w, y = v => h-4 - (v/max)*(h-10);
@@ -1019,7 +1039,7 @@ dot.style.cssText = 'width:18px;height:18px;border-radius:50%;background:#10202f
 const marker = new maplibregl.Marker({element:dot});
 
 function showPoint(i){
-  const p = T[i]; if (!p) return;
+  const p = T?.[i]; if (!p) return;
   marker.setLngLat([p.lon,p.lat]).addTo(map);
   const t0 = T[0].t, el = p.t!=null && t0!=null ? Math.round(p.t-t0) : null;
   const mm = el!=null ? `${Math.floor(el/60)}:${String(el%60).padStart(2,'0')}` : '';
@@ -1027,21 +1047,24 @@ function showPoint(i){
   drawChart();
 }
 $('scrub').addEventListener('input', e => showPoint(+e.target.value));
-$('scrub').addEventListener('change', e => { const p=T[+e.target.value]; if (p) map.easeTo({center:[p.lon,p.lat], offset:[0,-sheetH()/2], duration:600}); });
+$('scrub').addEventListener('change', e => { const p=T?.[+e.target.value]; if (p) map.easeTo({center:[p.lon,p.lat], offset:[0,-sheetH()/2], duration:600}); });
 
-function stats(){
+function measure(P){
   let dist=0, drop=0, moving=0, top = null;
-  for (let i=1;i<T.length;i++){
-    const d = hav(T[i-1],T[i]), dt = (T[i].t??0)-(T[i-1].t??0);
-    if ((T[i].kmh||0) > 3){ dist += d; if (dt < 10) moving += dt; }          // standing still, GPS wanders about
+  for (let i=1;i<P.length;i++){
+    const d = hav(P[i-1],P[i]), dt = (P[i].t??0)-(P[i-1].t??0);
+    if ((P[i].kmh||0) > 3){ dist += d; if (dt < 10) moving += dt; }          // standing still, GPS wanders about
   }
-  for (const p of T) if (p.alt != null){ if (top == null || p.alt > top + 4) top = p.alt; else if (p.alt < top - 4){ drop += top - p.alt; top = p.alt; } }
-  const dur = T.at(-1).t!=null && T[0].t!=null ? T.at(-1).t - T[0].t : null, mm = t => t >= 3600 ? Math.floor(t/3600)+' h '+String(Math.floor(t%3600/60)).padStart(2,'0') : Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
-  const vmax = T.reduce((m,p)=>Math.max(m,p.kmh||0),0), acc = T.filter(p => p.acc > 0 && p.kmh > 3).map(p=>p.acc).sort((a,b)=>a-b);
+  for (const p of P) if (p.alt != null){ if (top == null || p.alt > top + 4) top = p.alt; else if (p.alt < top - 4){ drop += top - p.alt; top = p.alt; } }
+  const acc = P.filter(p => p.acc > 0 && p.kmh > 3).map(p=>p.acc).sort((a,b)=>a-b);
+  return {dist, drop, moving, dur:P.at(-1).t!=null && P[0].t!=null ? P.at(-1).t - P[0].t : null, vmax:P.reduce((m,p)=>Math.max(m,p.kmh||0),0), acc:acc[acc.length>>1]};
+}
+function stats(){
+  const m = measure(T), mm = t => t >= 3600 ? Math.floor(t/3600)+' h '+String(Math.floor(t%3600/60)).padStart(2,'0') : Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
   const items = [
-    [(dist/1000).toFixed(1)+' km','distance'], [Math.round(drop)+' m','descent'], [dur!=null ? mm(dur) : '—','time'],
-    [vmax.toFixed(0)+' km/h','top speed'], [moving ? (dist/moving*3.6).toFixed(0)+' km/h' : '—','average moving'],
-    motion ? [Math.max(0,...T.map(p=>p.edge??0)).toFixed(0)+'°','max edge'] : [acc.length ? '± '+Math.round(acc[acc.length>>1])+' m' : '—','GPS accuracy']
+    [(m.dist/1000).toFixed(1)+' km','distance'], [Math.round(m.drop)+' m','descent'], [m.dur!=null ? mm(m.dur) : '—','time'],
+    [m.vmax.toFixed(0)+' km/h','top speed'], [m.moving ? (m.dist/m.moving*3.6).toFixed(0)+' km/h' : '—','average moving'],
+    motion ? [Math.max(0,...T.map(p=>p.edge??0)).toFixed(0)+'°','max edge'] : [m.acc ? '± '+Math.round(m.acc)+' m' : '—','GPS accuracy']
   ];
   const st = $('stats'); st.textContent = '';
   for (const [b,s] of items){ const d=document.createElement('div'), bb=document.createElement('b'), ss=document.createElement('span'); bb.textContent=b; ss.textContent=s; d.append(bb,ss); st.append(d); }
@@ -1051,7 +1074,7 @@ function setMode(m){ mode = m; for (const k of ['line','speed','edge']) $('m-'+k
 for (const k of ['line','speed','edge']) $('m-'+k).onclick = () => setMode(k);
 document.querySelectorAll('[data-ax]').forEach(b => b.onclick = () => {
   axis = b.dataset.ax; document.querySelectorAll('[data-ax]').forEach(x=>x.setAttribute('aria-pressed', x===b));
-  applyMotion(); stats(); drawTrack(); showPoint(+$('scrub').value);
+  if (!T || !motion) return; applyMotion(); stats(); drawTrack(); showPoint(+$('scrub').value);
 });
 
 // Sensor Logger's JSON is one long list with every sensor mixed together
@@ -1060,43 +1083,104 @@ function parseJSON(txt){
   return {loc:parseLocation(of(/^location$/i)), head:of(/^headphone/i)};
 }
 // place: where the AirPods were. On the head they say nothing about the skis, so only the GPS line is used.
-async function loadRecording(f, place){
-  if (!f) return;
-  status('Reading ' + f.name + '…');
-  await new Promise(r => setTimeout(r, 30));   // let the label show before the heavy reading starts
-  try {
-    let loc = null, head = null;
-    if (/\.zip$/i.test(f.name)){
-      const zip = await JSZip.loadAsync(f), names = Object.keys(zip.files), read = n => zip.file(n).async('string');
-      const ln = names.find(n => /(^|\/)location\.csv$/i.test(n)) || names.find(n => /location/i.test(n) && /\.csv$/i.test(n)), jn = names.find(n => /\.json$/i.test(n));
-      if (ln){
-        loc = parseLocation(parseCSV(await read(ln)));
-        const hn = place === 'boots' && names.find(n => /headphone/i.test(n) && /\.csv$/i.test(n)); if (hn) head = parseCSV(await read(hn));
-      } else if (jn) ({loc, head} = parseJSON(await read(jn)));
-      else throw new Error('No location data in this zip. Was Location switched on?');
-    } else if (/\.gpx$/i.test(f.name)) loc = parseGPX(await f.text());
-    else if (/\.csv$/i.test(f.name)) loc = parseLocation(parseCSV(await f.text()));
-    else ({loc, head} = parseJSON(await f.text()));
-    if (!loc || loc.length < 2) throw new Error('No GPS points in this file. Was Location switched on?');
-    motion = place === 'boots' && head?.length ? prepMotion(head) : null;
-    T = loc.sort((a,b)=>(a.t??0)-(b.t??0));
-    fillSpeed(); applyMotion();
-    showRun(); $('trkbody').hidden = false; $('axisrow').hidden = $('m-edge').hidden = !motion;
-    $('trkname').textContent = f.name.replace(/\.[^.]+$/,'').replace(/^.*[\\/]/,'');
-    $('scrub').max = T.length-1; $('scrub').value = 0;
-    setMode(motion ? 'edge' : 'line');
-    stats(); showPoint(0);
-    const lons = T.map(p=>p.lon), lats = T.map(p=>p.lat);
-    map.fitBounds([[Math.min(...lons),Math.min(...lats)],[Math.max(...lons),Math.max(...lats)]], {padding:{top:150,left:40,right:60,bottom:sheetH()+30}, pitch:55, duration:1800});
-    status('Your run is on the map');
-  } catch(err){
-    status('Could not read this file'); showRun(); $('trkbody').hidden = !T;
-    if (!T) $('trkname').textContent = 'No run loaded';
-    $('trkerr').textContent = err instanceof SyntaxError ? 'This file is damaged or not a Sensor Logger export.' : String(err.message||err); return;
-  }
-  $('trkerr').textContent = '';
+async function readRecording(f, place){
+  let loc = null, head = null;
+  if (/\.zip$/i.test(f.name)){
+    const zip = await JSZip.loadAsync(f), names = Object.keys(zip.files), read = n => zip.file(n).async('string');
+    const ln = names.find(n => /(^|\/)location\.csv$/i.test(n)) || names.find(n => /location/i.test(n) && /\.csv$/i.test(n)), jn = names.find(n => /\.json$/i.test(n));
+    if (ln){
+      loc = parseLocation(parseCSV(await read(ln)));
+      const hn = place === 'boots' && names.find(n => /headphone/i.test(n) && /\.csv$/i.test(n)); if (hn) head = parseCSV(await read(hn));
+    } else if (jn) ({loc, head} = parseJSON(await read(jn)));
+    else throw new Error('No location data in this zip. Was Location switched on?');
+  } else if (/\.gpx$/i.test(f.name)) loc = parseGPX(await f.text());
+  else if (/\.csv$/i.test(f.name)) loc = parseLocation(parseCSV(await f.text()));
+  else ({loc, head} = parseJSON(await f.text()));
+  if (!loc || loc.length < 2) throw new Error('No GPS points in this file. Was Location switched on?');
+  T = loc.sort((a,b)=>(a.t??0)-(b.t??0)); motion = place === 'boots' && head?.length ? prepMotion(head) : null;
+  fillSpeed(); applyMotion();
+  return {id:`${T[0].t}-${T.length}-${T.at(-1).lon}`, name:f.name.replace(/\.[^.]+$/,''), place, pts:T, motion};
 }
-$('file-head').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; loadRecording(f, 'head'); });
+
+// ---------- my runs ----------
+// Kept in this phone's own storage (IndexedDB), without the bulky head-movement data.
+let RUNS = [], sel = null, undoTimer = 0;
+const store = (how, work) => new Promise((ok, no) => {
+  const o = indexedDB.open('skitrail', 1); o.onupgradeneeded = () => o.result.createObjectStore('runs', {keyPath:'id'}); o.onerror = () => no(o.error);
+  o.onsuccess = () => { const t = o.result.transaction('runs', how), r = work(t.objectStore('runs')); t.oncomplete = () => { ok(r.result); o.result.close(); }; t.onerror = t.onabort = () => { no(t.error); o.result.close(); }; };
+});
+const keep = async r => { try { const {motion, sum, line, ...plain} = r; await store('readwrite', d => d.put(plain)); return true; } catch(e){ return false; } };
+const sorted = () => RUNS.sort((a,b) => (b.pts[0].t??0) - (a.pts[0].t??0));   // newest first
+const about = r => { const m = r.sum ??= measure(r.pts), t = r.pts[0].t;
+  return [t ? new Date(t*1000).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).replace(',','') : '', (m.dist/1000).toFixed(1)+' km', Math.round(m.drop)+' m down'].filter(Boolean).join(' · '); };
+
+function listRuns(){
+  const ul = $('runs'); $('run').append($('trk')); $('trk').hidden = true; ul.textContent = '';
+  $('norun').hidden = RUNS.length > 0; $('showruns').hidden = !RUNS.length;
+  for (const r of RUNS){
+    const li = el('li'), row = el('div','rrow'), pick = el('button','pick'), bin = el('button','bin'), on = r.id === sel;
+    pick.type = bin.type = 'button'; pick.setAttribute('aria-pressed', on);
+    pick.append(el('i'), el('b','',r.name), el('span','',about(r))); pick.onclick = () => selectRun(on ? null : r.id);
+    bin.setAttribute('aria-label', 'Remove ' + r.name); bin.onclick = () => removeRun(r.id);
+    bin.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.2 11v5M13.8 11v5"/></svg>';
+    row.append(pick, bin); li.append(row); ul.append(li);
+    if (on){ li.append($('trk')); $('trk').hidden = false; }
+  }
+}
+function drawRuns(){
+  const on = $('c-runs').checked;
+  map.getSource('runs').setData({type:'FeatureCollection', features:RUNS.filter(r => r.id !== sel).map(r => ({type:'Feature', properties:{id:r.id}, geometry:{type:'LineString', coordinates:r.line ??= whole(r.pts)}}))});
+  map.setPaintProperty('runs','line-opacity', sel ? 0.55 : 1); map.setPaintProperty('runsCase','line-opacity', sel ? 0.3 : 1);
+  for (const l of ['runs','runsCase','track','trackCase']) show(l, on);
+  if (!on || !T) marker.remove();
+}
+function selectRun(id, fly = true){
+  const r = RUNS.find(r => r.id === id); sel = r ? id : null; T = r ? r.pts : null; motion = r?.motion || null;
+  listRuns();
+  if (r){
+    $('c-runs').checked = true; $('rname').value = r.name; $('axisrow').hidden = !motion; $('m-edge').hidden = !r.pts.some(p => p.edge != null);
+    $('scrub').max = T.length-1; $('scrub').value = 0;
+    setMode(mode === 'edge' && $('m-edge').hidden ? 'line' : mode); stats(); showPoint(0);
+    if (fly){ let w=180, e=-180, a=90, b=-90; for (const p of T){ w=Math.min(w,p.lon); e=Math.max(e,p.lon); a=Math.min(a,p.lat); b=Math.max(b,p.lat); }
+      map.fitBounds([[w,a],[e,b]], {padding:{top:150,left:40,right:60,bottom:sheetH()+30}, pitch:map.getPitch() > 5 ? 55 : 0, bearing:map.getBearing(), maxZoom:16, duration:1600}); }
+    if (sheet.open && !$('run').hidden){ const li = $('trk').parentElement; sheet.scrollTop += li.getBoundingClientRect().top - sheet.getBoundingClientRect().top - 8; }
+  } else drawTrack();
+  drawRuns();
+}
+async function removeRun(id){
+  const i = RUNS.findIndex(r => r.id === id), was = sel === id; if (i < 0) return;
+  const [r] = RUNS.splice(i, 1); if (was) selectRun(null); else { listRuns(); drawRuns(); }
+  $('trkerr').textContent = ''; const u = $('undo'); u.hidden = false; u.firstElementChild.textContent = `Removed ${r.name}`; sheet.scrollTop = 0;
+  clearTimeout(undoTimer); undoTimer = setTimeout(() => u.hidden = true, 8000);
+  const gone = store('readwrite', d => d.delete(id)).catch(() => {});
+  u.lastElementChild.onclick = async () => { u.hidden = true; await gone; RUNS.push(r); sorted(); keep(r); if (was) selectRun(id, false); else { listRuns(); drawRuns(); } };
+}
+async function addRuns(files, place){
+  const err = [], many = files.length > 1; let last = null, added = 0, unsaved = false;
+  $('trkerr').textContent = ''; $('undo').hidden = true;
+  for (const f of files){
+    status('Reading ' + f.name + '…'); await new Promise(r => setTimeout(r, 30));   // let the label show before the heavy reading starts
+    try {
+      const r = await readRecording(f, place), twin = RUNS.find(x => x.id === r.id); last = r.id;
+      if (twin){ if (!many) err.push(`This run is already in the list as ${twin.name}.`); continue; }
+      RUNS.push(r); added++; if (!await keep(r)) unsaved = true;
+    } catch(e){ err.push((many ? f.name + ': ' : '') + (e instanceof SyntaxError ? 'This file is damaged or not a Sensor Logger export.' : String(e.message||e))); }
+  }
+  sorted(); tab('run'); selectRun(last || sel, !!last);
+  if (unsaved) err.push('Your phone would not save this run, so it disappears when you close the app.');
+  $('trkerr').textContent = err.join(' '); if (err.length) sheet.scrollTop = 0;
+  status(added ? (added > 1 ? added + ' runs added' : 'Your run is on the map') : last ? 'Already in your list' : 'Could not read this file'); setTimeout(rest, 5000);
+  if (added) navigator.storage?.persist?.().catch(() => {});   // ask the phone not to clear them by itself
+}
+async function loadRuns(){
+  try { RUNS = (await store('readonly', d => d.getAll()) || []).filter(r => r.pts?.length > 1); } catch(e){}
+  sorted(); listRuns(); drawRuns();
+}
+$('file-head').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) addRuns(f, 'head'); });
+$('c-runs').onchange = () => { drawRuns(); if (T && $('c-runs').checked) showPoint(+$('scrub').value); };
+$('rname').addEventListener('change', e => { const r = RUNS.find(r => r.id === sel); if (!r) return;
+  r.name = e.target.value.trim() || r.name; e.target.value = r.name; e.target.closest('li').querySelector('.pick b').textContent = r.name; keep(r); });
+$('rname').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
 
 $('sheet').addEventListener('toggle', () => { $('sumtxt').textContent = sheet.open ? 'Tap to fold' : 'Tap for controls'; });
 // version label: tap it to see whether GitHub has a newer page, and load it if so
